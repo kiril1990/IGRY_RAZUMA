@@ -240,6 +240,65 @@ let traps = new Map(); // pos -> {target, back}
 let busy = false;
 let gameOver = false;
 
+/* ================= ЗВУК (WebAudio, без файлов) ================= */
+
+let audioCtx = null;
+let soundOn = true;
+
+function ensureAudio() {
+  if (!soundOn) return null;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  } catch (_) { return null; }
+}
+
+function tone(freq, dur = .12, type = "sine", vol = .13, delay = 0, slideTo = null) {
+  const ctx = ensureAudio(); if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const osc = ctx.createOscillator(), gain = ctx.createGain();
+  osc.type = type; osc.frequency.setValueAtTime(freq, t);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t + dur);
+  gain.gain.setValueAtTime(vol, t);
+  gain.gain.exponentialRampToValueAtTime(.001, t + dur);
+  osc.connect(gain); gain.connect(ctx.destination);
+  osc.start(t); osc.stop(t + dur + .02);
+}
+
+function noiseBurst(dur = .05, vol = .1, freq = 1000, delay = 0) {
+  const ctx = ensureAudio(); if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  const src = ctx.createBufferSource(); src.buffer = buffer;
+  const filter = ctx.createBiquadFilter(); filter.type = "bandpass"; filter.frequency.value = freq; filter.Q.value = .8;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(vol, t);
+  gain.gain.exponentialRampToValueAtTime(.001, t + dur);
+  src.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+  src.start(t);
+}
+
+function playStep(player) {
+  const base = { ork: 150, elf: 320, fairy: 520, mermaid: 240 }[player.charId] || 280;
+  noiseBurst(.04, .09, base * 3);
+  tone(base, .07, "triangle", .10, 0, base * .55);
+}
+function playDice() { for (let i = 0; i < 8; i++) noiseBurst(.035, .12, 900 + Math.random() * 900, i * .085); }
+function playTask() { tone(880, .12, "sine", .10); tone(1175, .16, "sine", .09, .09); }
+function playGood() { [523, 659, 784].forEach((f, i) => tone(f, .13, "triangle", .11, i * .09)); }
+function playBad() { tone(300, .35, "sawtooth", .08, 0, 130); tone(190, .3, "triangle", .09, .05, 90); }
+function playWin() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .22, "triangle", .12, i * .12)); }
+
+$("soundBtn").addEventListener("click", () => {
+  soundOn = !soundOn;
+  $("soundBtn").textContent = soundOn ? "🔊 Звук: вкл" : "🔇 Звук: выкл";
+  if (soundOn) playGood();
+});
+
 /* ================= НАСТРОЙКА ИГРОКОВ ================= */
 
 function charOf(p) {
@@ -303,7 +362,7 @@ function renderSetup() {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "char-option" + (p.charId === c.id ? " active" : "");
-      b.innerHTML = `<span class="char-figure">${CHAR_SVG[c.id]}</span><span class="cname">${c.name}</span><span class="cdesc">${c.desc}</span>`;
+      b.innerHTML = `<img class="char-portrait" src="images/characters/${c.id}.jpg" alt="Персонаж ${c.name}" loading="lazy"><span class="cname">${c.name}</span><span class="cdesc">${c.desc}</span>`;
       b.addEventListener("click", () => { p.charId = c.id; renderSetup(); });
       opts.appendChild(b);
     });
@@ -384,7 +443,8 @@ function buildBoard() {
   ZONES.forEach(zone => {
     const panel = document.createElement("div");
     panel.className = "zone-panel";
-    panel.innerHTML = zoneSceneSVG(zone.taskKey);
+    panel.innerHTML = zoneSceneSVG(zone.taskKey) +
+      `<img class="zone-photo" src="images/zones/${zone.taskKey}.jpg" alt="" loading="lazy" onerror="this.remove()">`;
     const inner = document.createElement("div");
     inner.className = "zone-panel-inner";
     panel.appendChild(inner);
@@ -446,7 +506,7 @@ function renderStatus() {
     card.className = "status-card" + (idx === current && !gameOver ? " turn" : "");
     card.innerHTML =
       `<div class="sc-head"><span class="p-dot" style="background:${p.color}"></span>` +
-      `<span class="sc-figure">${CHAR_SVG[p.charId]}</span><span>${escapeHtml(p.name)}</span>` +
+      `<img class="sc-portrait" src="images/characters/${p.charId}.jpg" alt="">` + `<span>${escapeHtml(p.name)}</span>` +
       `<span class="sc-pos">${p.pos}</span></div>` +
       `<div class="sc-meta">${p.char.name} • ${zone.icon} ${zone.name}</div>` +
       `<div class="progress"><div style="width:${Math.round(p.pos / 150 * 100)}%;background:${p.color}"></div></div>` +
@@ -458,7 +518,7 @@ function renderStatus() {
 function updateCurrentUI() {
   const p = players[current];
   if (!p) return;
-  $("currentAvatar").innerHTML = CHAR_SVG[p.charId];
+  $("currentAvatar").innerHTML = `<img class="current-portrait" src="images/characters/${p.charId}.jpg" alt="">`;
   $("currentAvatar").style.borderColor = p.color;
   $("currentName").textContent = p.name;
   const zone = getZone(p.pos);
@@ -517,6 +577,7 @@ function pickTask(player, avoidText) {
 
 async function offerTask(player) {
   let avoid = null;
+  playTask();
   while (true) {
     const text = pickTask(player, avoid);
     avoid = text;
@@ -532,7 +593,7 @@ async function offerTask(player) {
       ]
     });
     if (choice === "another") continue;
-    if (choice === "done") addLog(`♥ ${player.name} выполнил(а) задание на клетке ${player.pos}.`, "good");
+    if (choice === "done") { playGood(); addLog(`♥ ${player.name} выполнил(а) задание на клетке ${player.pos}.`, "good"); }
     else addLog(`${player.name} пропустил(а) задание (это всегда можно).`, "");
     return;
   }
@@ -560,9 +621,12 @@ async function animateMove(player, targetPos) {
       else if (b.left + b.width / 2 > a.left + a.width / 2) player.facing = 1;
     }
     player.pos += dir;
-    // фигурка «шагает» внутри своей клетки перед переходом
+    // фигурка «шагает»: звук шага + камера следует за игроком
     renderAll();
-    await wait(260);
+    playStep(player);
+    const camEl = cellElByPos(player.pos);
+    if (camEl) camEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+    await wait(300);
   }
   player.walking = false;
   renderAll();
@@ -598,6 +662,7 @@ async function resolveLanding(player) {
       .map(p => `${p.char.emoji} ${escapeHtml(p.name)} — клетка ${p.pos}`).join("<br>");
     $("winTitle").textContent = `${player.char.emoji} ${player.name} дошёл(ла) до Пучины разврата!`;
     $("winText").innerHTML = `Победитель — <strong>${escapeHtml(player.name)}</strong> (${player.char.name}).<br><br>Остальные:${rest ? "<br>" + rest : " —"}`;
+    playWin();
     $("winModal").classList.remove("hidden");
     addLog(`🏆 ${player.name} победил(а), достигнув клетки 150!`, "gold");
     renderAll();
@@ -607,6 +672,7 @@ async function resolveLanding(player) {
   const kind = cellKind(player.pos);
 
   if (kind === "trap") {
+    playBad();
     const trap = traps.get(player.pos);
     addLog(`🪤 ${player.name} попал(а) в ловушку на клетке ${player.pos}! Откат на клетку ${trap.target}.`, "bad");
     $("rollResult").textContent = `🪤 Ловушка! ${player.name} откатывается на клетку ${trap.target}.`;
@@ -663,6 +729,7 @@ $("rollBtn").addEventListener("click", async () => {
   busy = true;
   $("rollBtn").disabled = true;
   const player = players[current];
+  playDice();
   const diceEl = $("dice");
   diceEl.classList.add("rolling");
   const timer = setInterval(() => setDice(1 + rand(6)), 80);
@@ -693,6 +760,7 @@ $("rollBtn").addEventListener("click", async () => {
 /* ================= СТАРТ / РЕСТАРТ ================= */
 
 $("startBtn").addEventListener("click", () => {
+  ensureAudio();
   validateSetup();
   if ($("startBtn").disabled) return;
 
