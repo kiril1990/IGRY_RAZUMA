@@ -437,98 +437,90 @@ function cellTitle(pos) {
   return zone.name;
 }
 
-/* Равномерный маршрут по карте зоны: от горизонта (верх картинки) к переднему
-   краю (низ). 5 рядов «змейкой» по 6 клеток; масштаб клетки зависит от глубины:
-   дальние (у горизонта) меньше, ближние (у переднего края) больше — перспектива. */
-const ZONE_HORIZON = { desert: 34, mountains: 48, cave: 46, sea: 42, abyss: 36 };
+/* Большая общая карта (одна картинка, пять зон слева направо).
+   Путь: 10 колонок × 15 рядов «змейкой». Каждая пара колонок — одна зона:
+   клетки 1–30 пустыня, 31–60 горы, 61–90 пещера, 91–120 море, 121–150 бездна.
+   Масштаб клетки зависит от глубины на карте: у дальнего (верхнего) края
+   меньше, у ближнего (нижнего) края больше. */
 const STONE_CLS = { desert: "stone-desert", mountains: "stone-mountains", cave: "stone-cave", sea: "stone-sea", abyss: "stone-abyss" };
 
-function uniformPath(key) {
-  const horizon = ZONE_HORIZON[key] ?? 40;
-  const rows = 5, cols = 6;
-  const top = horizon + 7, bottom = 93;
+function bigMapPath() {
   const pts = [];
-  for (let r = 0; r < rows; r++) {
-    const y = top + (bottom - top) * r / (rows - 1);
-    const xs = [];
-    for (let c = 0; c < cols; c++) xs.push(8 + c * (84 / (cols - 1)));
-    if (r % 2 === 1) xs.reverse();
-    xs.forEach((x, c) => {
-      const idx = r * cols + c;
-      const jx = Math.cos(idx * 2.3) * 1.3;
-      const jy = Math.sin(idx * 1.9) * 1.4;
-      pts.push([
-        Math.min(96, Math.max(4, x + jx)),
-        Math.min(96, Math.max(horizon + 4, y + jy))
-      ]);
-    });
+  for (let col = 0; col < 10; col++) {
+    for (let step = 0; step < 15; step++) {
+      const row = col % 2 === 0 ? step : 14 - step;
+      const idx = col * 15 + step;
+      const x = 5 + col * 10 + Math.cos(idx * 2.1) * 0.7;
+      const y = 10 + row * 6 + Math.sin(idx * 1.7) * 0.5;
+      pts.push([x, y]);
+    }
   }
   return pts;
 }
 
-function depthScale(key, y) {
-  const horizon = ZONE_HORIZON[key] ?? 40;
-  const t = Math.max(0, Math.min(1, (y - horizon) / (96 - horizon)));
-  return 0.62 + t * 0.58; // у горизонта ~0.62, у переднего края ~1.20
+function depthScaleByY(y) {
+  const t = Math.max(0, Math.min(1, (y - 6) / 90));
+  return 0.62 + t * 0.56; // у дальнего края ~0.62, у ближнего ~1.18
 }
 
 function buildBoard() {
   const board = $("board");
   board.innerHTML = "";
   const SVGNS = "http://www.w3.org/2000/svg";
-  ZONES.forEach(zone => {
-    const pts = uniformPath(zone.taskKey);
-    const panel = document.createElement("div");
-    panel.className = "zone-panel path-panel";
-    panel.innerHTML = zoneSceneSVG(zone.taskKey) +
-      `<img class="zone-photo" src="images/zones/${zone.taskKey}.jpg" alt="" loading="lazy" onerror="this.remove()">`;
-    const inner = document.createElement("div");
-    inner.className = "zone-panel-inner path-inner";
-    panel.appendChild(inner);
-    board.appendChild(panel);
+  const pts = bigMapPath();
 
+  const panel = document.createElement("div");
+  panel.className = "big-map-panel";
+  panel.innerHTML = `<img class="big-map-photo" src="images/big-map.jpg" alt="Большая карта: пять зон от пустыни до бездны" onerror="this.remove()">`;
+  const inner = document.createElement("div");
+  inner.className = "zone-panel-inner path-inner";
+  panel.appendChild(inner);
+  board.appendChild(panel);
+
+  // Таблички зон по верхнему краю карты
+  ZONES.forEach((zone, i) => {
     const sign = document.createElement("div");
-    sign.className = "zone-sign";
+    sign.className = "zone-sign big-sign";
+    sign.style.left = (10 + i * 20) + "%";
     sign.innerHTML = `<span>${zone.icon} ${zone.name}</span><span class="zone-sign-range">клетки ${zone.from}–${zone.to}</span>`;
     inner.appendChild(sign);
+  });
 
-    // Тропа под клетками
-    const svg = document.createElementNS(SVGNS, "svg");
-    svg.setAttribute("class", "path-svg");
-    svg.setAttribute("viewBox", "0 0 1000 540");
-    svg.setAttribute("preserveAspectRatio", "none");
-    svg.setAttribute("aria-hidden", "true");
-    const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${(p[0] * 10).toFixed(1)} ${(p[1] * 5.4).toFixed(1)}`).join(" ");
-    ["path-under", "path-main"].forEach(cls => {
-      const path = document.createElementNS(SVGNS, "path");
-      path.setAttribute("d", d);
-      path.setAttribute("class", cls);
-      svg.appendChild(path);
-    });
-    inner.appendChild(svg);
+  // Тропа под клетками
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("class", "path-svg");
+  svg.setAttribute("viewBox", "0 0 1000 562");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("aria-hidden", "true");
+  const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${(p[0] * 10).toFixed(1)} ${(p[1] * 5.62).toFixed(1)}`).join(" ");
+  ["path-under", "path-main"].forEach(cls => {
+    const path = document.createElementNS(SVGNS, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("class", cls);
+    svg.appendChild(path);
+  });
+  inner.appendChild(svg);
 
-    // Клетки-«камни» вдоль тропы
-    pts.forEach((pt, i) => {
-      const pos = zone.from + i;
-      const kind = cellKind(pos);
-      const cell = document.createElement("div");
-      cell.className = "cell path-cell";
-      cell.dataset.pos = pos;
-      cell.title = cellTitle(pos);
-      cell.style.left = pt[0] + "%";
-      cell.style.top = pt[1] + "%";
-      // Перспектива: дальние клетки (выше на картинке) чуть меньше передних.
-      cell.style.setProperty("--s", depthScale(zone.taskKey, pt[1]).toFixed(2));
-      // Камень поворачивается по направлению тропы, чтобы лежать на грунте.
-      const prevPt = pts[Math.max(0, i - 1)], nextPt = pts[Math.min(pts.length - 1, i + 1)];
-      const angDeg = Math.atan2(nextPt[1] - prevPt[1], (nextPt[0] - prevPt[0]) * 1.85) * 180 / Math.PI;
-      cell.style.setProperty("--rot", Math.max(-24, Math.min(24, angDeg)).toFixed(1) + "deg");
-      cell.innerHTML =
-        `<span class="stone ${STONE_CLS[zone.taskKey]} stone-${kind}"><span class="stone-num">${pos}</span></span>` +
-        `<span class="cell-icon">${cellIcon(kind)}</span>` +
-        `<div class="tokens" id="tokens-${pos}"></div>`;
-      inner.appendChild(cell);
-    });
+  // Клетки-«камни» вдоль тропы
+  pts.forEach((pt, i) => {
+    const pos = i + 1;
+    const zone = ZONES[Math.floor(i / 30)];
+    const kind = cellKind(pos);
+    const cell = document.createElement("div");
+    cell.className = "cell path-cell";
+    cell.dataset.pos = pos;
+    cell.title = cellTitle(pos);
+    cell.style.left = pt[0] + "%";
+    cell.style.top = pt[1] + "%";
+    cell.style.setProperty("--s", depthScaleByY(pt[1]).toFixed(2));
+    const prevPt = pts[Math.max(0, i - 1)], nextPt = pts[Math.min(pts.length - 1, i + 1)];
+    const angDeg = Math.atan2(nextPt[1] - prevPt[1], (nextPt[0] - prevPt[0]) * 1.85) * 180 / Math.PI;
+    cell.style.setProperty("--rot", Math.max(-18, Math.min(18, angDeg)).toFixed(1) + "deg");
+    cell.innerHTML =
+      `<span class="stone ${STONE_CLS[zone.taskKey]} stone-${kind}"><span class="stone-num">${pos}</span></span>` +
+      `<span class="cell-icon">${cellIcon(kind)}</span>` +
+      `<div class="tokens" id="tokens-${pos}"></div>`;
+    inner.appendChild(cell);
   });
 }
 
