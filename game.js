@@ -491,7 +491,10 @@ function renderTokens() {
     const t = document.createElement("span");
     t.className = "token3d" + (idx === current ? " active" : "") + (p.walking ? " walking" : "");
     t.title = `${p.name} — ${p.char.name} (клетка ${p.pos})`;
-    t.innerHTML = `<span class="token-shadow"></span><span class="fig-wrap" style="--face:${p.facing || 1};border-bottom:4px solid ${p.color}">${CHAR_SVG[p.charId]}</span>`;
+    t.innerHTML = `<span class="token-shadow"></span><span class="fig-wrap" style="--face:${p.facing || 1};border-bottom:4px solid ${p.color}">` +
+      `<img class="token-cutout" src="images/characters/${p.charId}-cutout.png" alt=""></span>`;
+    const img = t.querySelector("img");
+    if (img) img.onerror = () => { t.querySelector(".fig-wrap").innerHTML = CHAR_SVG[p.charId]; };
     box.appendChild(t);
   });
   document.querySelectorAll(".cell").forEach(c =>

@@ -154,8 +154,14 @@ h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(2.2rem,6vw,3.6rem
 .tokens-start{justify-content:flex-start;align-items:flex-end}
 
 /* --- Объёмные фигурки персонажей на карте --- */
-.token3d{position:relative;display:inline-block;width:34px;height:44px;margin-left:-9px;z-index:1;
+.token3d{position:relative;display:inline-block;width:36px;height:50px;margin-left:-10px;z-index:1;
   perspective:260px;vertical-align:bottom}
+.token-cutout{width:100%;height:100%;object-fit:contain;display:block;transform-origin:50% 92%;
+  filter:drop-shadow(0 3px 3px rgba(0,0,0,.45))}
+.token3d.active .token-cutout{animation:idleBobImg 1.7s ease-in-out infinite}
+@keyframes idleBobImg{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-2px) rotate(1deg)}}
+.token3d.walking .token-cutout{animation:standeeWalk .26s ease-in-out infinite}
+@keyframes standeeWalk{0%,100%{transform:translateY(0) rotate(-4.5deg)}50%{transform:translateY(-4px) rotate(4.5deg)}}
 .token3d:first-child{margin-left:0}
 .token3d.active{z-index:4}
 .token3d .fig-wrap{display:block;width:100%;height:100%;transform:scaleX(var(--face,1));
@@ -170,7 +176,7 @@ h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(2.2rem,6vw,3.6rem
 @keyframes walkBob{0%,100%{transform:rotateX(7deg) translateY(0) rotate(-2deg)}50%{transform:rotateX(10deg) translateY(-4px) rotate(2deg)}}
 .token3d.walking .token-shadow{animation:shadowStep .26s ease-in-out infinite}
 @keyframes shadowStep{0%,100%{transform:translateX(-50%) scaleX(1);opacity:.9}50%{transform:translateX(-50%) scaleX(.72);opacity:.6}}
-.tokens-start .token3d{width:56px;height:72px;margin-left:-14px}
+.tokens-start .token3d{width:58px;height:78px;margin-left:-14px}
 .tokens-start .token3d:first-child{margin-left:0}
 
 /* Анимация конечностей SVG-фигурок */
@@ -215,7 +221,7 @@ h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(2.2rem,6vw,3.6rem
 .cell .cell-num{font-size:.68rem;font-weight:800;opacity:.9}
 .cell .cell-icon{position:absolute;top:4px;right:5px;font-size:.85rem}
 .cell .tokens{position:absolute;left:0;right:0;bottom:4px}
-.cell .tokens .token3d{width:27px;height:35px;margin-left:-8px}
+.cell .tokens .token3d{width:30px;height:43px;margin-left:-8px}
 .cell .tokens .token3d:first-child{margin-left:0}
 .cell.landed{outline:3px solid #fff;outline-offset:-1px;filter:brightness(1.35);z-index:2;transform:scale(1.07)}
 .cell.task-cell{border-color:rgba(245,200,110,.85);box-shadow:inset 0 0 0 1px rgba(245,200,110,.6)}
