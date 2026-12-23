@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Игры разума — настольная ходилка 18+</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="bg-orbs" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div>
+
+  <header class="topbar">
+    <div class="logo">🎲 <span>Игры&nbsp;разума</span></div>
+    <div class="age-badge">18+</div>
+  </header>
+
+  <main class="container">
+
+    <!-- ============ ЭКРАН НАСТРОЙКИ ============ -->
+    <section id="setupScreen" class="screen">
+      <div class="hero">
+        <h1>Игры разума</h1>
+        <p class="hero-sub">Настольная ходилка для компании из <strong>2–4 игроков</strong>. Пройдите все 150 клеток:
+           от раскалённой Пустыни забвения — до самой Пучины разврата.</p>
+        <div class="consent-box">
+          <strong>🔞 Только для взрослых и только по согласию.</strong>
+          Все задания выполняются добровольно: любое можно пропустить или заменить без объяснений.
+          Стоп-слово <strong>«Стоп»</strong> мгновенно прекращает любое задание.
+        </div>
+      </div>
+
+      <div class="setup-card">
+        <h2>👥 Кто играет?</h2>
+        <p class="hint">Количество игроков:</p>
+        <div class="count-selector" id="countSelector">
+          <button type="button" data-count="2" class="active">2 игрока</button>
+          <button type="button" data-count="3">3 игрока</button>
+          <button type="button" data-count="4">4 игрока</button>
+        </div>
+
+        <div id="playersSetup" class="players-setup"></div>
+
+        <label class="adult-check">
+          <input type="checkbox" id="adultConfirm">
+          <span>Всем игрокам есть 18 лет, и все согласны с правилами выше</span>
+        </label>
+
+        <p id="setupHint" class="setup-hint">Укажите имена игроков, выберите персонажей и подтвердите согласие.</p>
+        <button id="startBtn" class="primary-btn big" disabled>Начать игру ▶</button>
+      </div>
+
+      <div class="zone-preview">
+        <div class="zone-card z-desert"><span class="zc-icon">🏜️</span><strong>1–30</strong><span>Пустыня забвения</span></div>
+        <div class="zone-card z-mountains"><span class="zc-icon">🏔️</span><strong>31–60</strong><span>Горы стиснения</span></div>
+        <div class="zone-card z-cave"><span class="zc-icon">🔥</span><strong>61–90</strong><span>Пещера страсти</span></div>
+        <div class="zone-card z-sea"><span class="zc-icon">🌊</span><strong>91–120</strong><span>Море удовольствия</span></div>
+        <div class="zone-card z-abyss"><span class="zc-icon">🌀</span><strong>121–150</strong><span>Пучина разврата</span></div>
+      </div>
+
+      <div class="rules-overview">
+        <h3>Как играть</h3>
+        <ol>
+          <li><strong>Бросайте кубик</strong> по очереди и двигайте фигурку на выпавшее число клеток.</li>
+          <li><strong>⭐ Каждые 5 клеток</strong> (5, 10, 15…) — задание по настроению текущей зоны.</li>
+          <li><strong>🎭 Восьмая клетка каждой десятки</strong> (8, 18, 28…) — выбор: пропустить следующий ход или выполнить задание.</li>
+          <li><strong>🪤 Ловушка</strong> — одна в каждых 20 клетках, позиции случайны в каждой партии: откат на 2–3 клетки раньше ближайшей клетки с заданием.</li>
+          <li><strong>🏆 Финиш — клетка 150.</strong> Переброс отскакивает назад от финиша.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ============ ЭКРАН ИГРЫ ============ -->
+    <section id="gameScreen" class="screen hidden">
+      <div class="game-top">
+        <div class="current-player">
+          <div class="current-avatar" id="currentAvatar">🧌</div>
+          <div>
+            <div class="current-label">Текущий ход</div>
+            <div class="current-name" id="currentName">—</div>
+            <div class="current-meta" id="currentMeta">—</div>
+          </div>
+        </div>
+
+        <div class="dice-panel">
+          <div class="dice" id="dice" data-value="6" aria-label="Кубик">
+            <span class="dot d1"></span><span class="dot d2"></span><span class="dot d3"></span>
+            <span class="dot d4"></span><span class="dot d5"></span><span class="dot d6"></span>
+            <span class="dot d7"></span><span class="dot d8"></span><span class="dot d9"></span>
+          </div>
+          <button id="rollBtn" class="primary-btn">🎲 Бросить кубик</button>
+          <div class="roll-result" id="rollResult">Нажмите кубик, чтобы начать ход</div>
+        </div>
+
+        <div class="game-controls">
+          <button id="rulesBtn" class="ghost-btn">📜 Правила</button>
+          <button id="restartBtn" class="ghost-btn danger">↺ Новая игра</button>
+        </div>
+      </div>
+
+      <div id="playersStatus" class="players-status"></div>
+
+      <div class="layout">
+        <div class="board-wrap">
+          <div class="start-strip" id="startStrip">
+            <span class="start-label">🏁 СТАРТ</span>
+            <div class="tokens tokens-start" id="tokens-0"></div>
+            <span class="start-note">все игроки начинают здесь</span>
+          </div>
+          <div id="board" class="board"></div>
+          <div class="legend">
+            <span>⭐ задание (каждые 5)</span>
+            <span>🎭 выбор: пропуск или задание (8-я в десятке)</span>
+            <span>🪤 откат (1 клетка в каждых 20)</span>
+            <span>🏆 финиш — 150</span>
+          </div>
+        </div>
+
+        <aside class="log-panel">
+          <h3>📝 Журнал игры</h3>
+          <div id="gameLog" class="game-log"></div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ МОДАЛКА СОБЫТИЯ ============ -->
+  <div id="eventModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-icon" id="eventIcon">⭐</div>
+      <div class="modal-eyebrow" id="eventEyebrow">Задание</div>
+      <h3 class="modal-title" id="eventTitle">—</h3>
+      <p class="modal-text" id="eventText">—</p>
+      <p class="modal-consent">Можно пропустить или заменить. Стоп-слово «Стоп» — мгновенная отмена.</p>
+      <div class="modal-buttons" id="eventButtons"></div>
+    </div>
+  </div>
+
+  <!-- ============ МОДАЛКА ПОБЕДЫ ============ -->
+  <div id="winModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card win-card">
+      <div class="modal-icon">🏆</div>
+      <div class="modal-eyebrow">Победитель!</div>
+      <h3 class="modal-title" id="winTitle">—</h3>
+      <p class="modal-text" id="winText">—</p>
+      <div class="modal-buttons">
+        <button id="winRestartBtn" class="primary-btn">↺ Играть снова</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ МОДАЛКА ПРАВИЛ ============ -->
+  <div id="rulesModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card rules-card">
+      <div class="modal-icon">📜</div>
+      <h3 class="modal-title">Правила игры</h3>
+      <div class="rules-body">
+        <p><strong>Цель:</strong> первым дойти до клетки 150 — «Пучины разврата». Переброс через финиш отскакивает назад.</p>
+        <p><strong>Кубик:</strong> в свой ход игрок бросает кубик и идёт на выпавшее число клеток. Срабатывает только клетка, на которой остановились.</p>
+        <p><strong>⭐ Задания:</strong> клетки 5, 10, 15, 20 … — игрок получает задание, соответствующее зоне, в которой находится. Тон заданий растёт от зоны к зоне.</p>
+        <p><strong>🎭 Клетка выбора:</strong> восьмая клетка каждой десятки (8, 18, 28, …) — на выбор игрока: пропустить свой следующий ход или выполнить задание сейчас.</p>
+        <p><strong>🪤 Ловушка-откат:</strong> одна клетка в каждых 20. Её позиция выбирается случайно при каждой новой партии. Попавший на неё игрок откатывается на 2–3 клетки раньше ближайшей предыдущей клетки с заданием (эффекты новой клетки при этом не срабатывают).</p>
+        <p><strong>Согласие:</strong> игра 18+ для взрослых по добровольному согласию всех участников. Любое задание можно пропустить или заменить другим. Стоп-слово — «Стоп».</p>
+      </div>
+      <div class="modal-buttons">
+        <button id="rulesCloseBtn" class="primary-btn">Понятно</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="footer">Игры разума • 18+ • играйте по согласию и с уважением друг к другу</footer>
+
+  <script src="game.js"></script>
+</body>
+</html>
