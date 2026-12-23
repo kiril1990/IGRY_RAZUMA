@@ -437,53 +437,39 @@ function cellTitle(pos) {
   return zone.name;
 }
 
-/* Извилистые маршруты по зонам: контрольные точки [x%, y%] на иллюстрации зоны.
-   Между ними точки клеток распределяются равномерно по длине пути. */
-const PATH_CONTROLS = {
-  // Маршруты идут по поверхности каждой иллюстрации: по земле — дюны, каменная
-  // тропа к хижине, берега и песок пляжа, площадка острова; по воде — камни
-  // через оазис, горное и пещерное озёра, морскую бухту и водопад в бездну.
-  // В воздух (небо, потолок пещеры, туманность) тропы не забираются.
-  desert: [[6,88],[20,84],[34,90],[48,86],[62,92],[76,86],[90,90],[94,76],[86,64],[76,68],[66,62],[57,66],[49,69],[41,64],[34,58],[26,54],[14,62],[10,48],[22,42],[36,46],[50,40],[64,44],[78,38],[92,42]],
-  mountains: [[6,92],[20,86],[34,94],[48,90],[56,80],[63,71],[68,63],[76,66],[86,60],[94,68],[90,80],[78,88],[64,94],[52,84],[44,76],[36,70],[28,76],[20,82],[16,76],[11,66],[15,58],[21,61],[15,71],[11,78]],
-  cave: [[6,92],[16,86],[23,76],[26,64],[38,56],[52,54],[60,62],[70,70],[80,74],[88,68],[94,75],[90,86],[84,92],[70,96],[54,94],[38,96],[22,94]],
-  sea: [[24,56],[16,66],[10,78],[16,90],[30,95],[48,97],[66,95],[82,93],[95,90],[90,80],[80,68],[68,60],[56,58],[44,62],[34,64],[26,66],[20,74],[14,84]],
-  abyss: [[18,50],[32,55],[46,52],[60,55],[74,51],[84,48],[87,43],[80,39],[68,42],[54,40],[42,43],[30,41],[24,47],[36,52],[48,55],[52,64],[51,76],[50,88]]
-};
+/* Равномерный маршрут по карте зоны: от горизонта (верх картинки) к переднему
+   краю (низ). 5 рядов «змейкой» по 6 клеток; масштаб клетки зависит от глубины:
+   дальние (у горизонта) меньше, ближние (у переднего края) больше — перспектива. */
+const ZONE_HORIZON = { desert: 34, mountains: 48, cave: 46, sea: 42, abyss: 36 };
 const STONE_CLS = { desert: "stone-desert", mountains: "stone-mountains", cave: "stone-cave", sea: "stone-sea", abyss: "stone-abyss" };
 
-function samplePath(controls, count) {
-  const segLen = [];
-  let total = 0;
-  for (let i = 1; i < controls.length; i++) {
-    const dx = (controls[i][0] - controls[i-1][0]) * 1.85, dy = controls[i][1] - controls[i-1][1];
-    const len = Math.hypot(dx, dy);
-    segLen.push(len); total += len;
-  }
+function uniformPath(key) {
+  const horizon = ZONE_HORIZON[key] ?? 40;
+  const rows = 5, cols = 6;
+  const top = horizon + 7, bottom = 93;
   const pts = [];
-  let seg = 0, segPos = 0;
-  for (let i = 0; i < count; i++) {
-    let target = total * i / (count - 1);
-    seg = 0; segPos = 0;
-    while (seg < segLen.length - 1 && segPos + segLen[seg] < target) { segPos += segLen[seg]; seg++; }
-    const t = segLen[seg] === 0 ? 0 : (target - segPos) / segLen[seg];
-    const a = controls[seg], b = controls[Math.min(seg + 1, controls.length - 1)];
-    pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  for (let r = 0; r < rows; r++) {
+    const y = top + (bottom - top) * r / (rows - 1);
+    const xs = [];
+    for (let c = 0; c < cols; c++) xs.push(8 + c * (84 / (cols - 1)));
+    if (r % 2 === 1) xs.reverse();
+    xs.forEach((x, c) => {
+      const idx = r * cols + c;
+      const jx = Math.cos(idx * 2.3) * 1.3;
+      const jy = Math.sin(idx * 1.9) * 1.4;
+      pts.push([
+        Math.min(96, Math.max(4, x + jx)),
+        Math.min(96, Math.max(horizon + 4, y + jy))
+      ]);
+    });
   }
   return pts;
 }
 
-/* Точка лежит на воде (озеро/море/водопад), а не на суше: таким камням нужна рябь, а не земляная тень. */
-function isWaterPoint(key, x, y) {
-  const ellipse = (cx, cy, rx, ry) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
-  switch (key) {
-    case "desert": return ellipse(50, 68, 16, 8);                    // озеро-оазис
-    case "mountains": return ellipse(34, 68, 18, 22);                // горное озеро
-    case "cave": return ellipse(55, 74, 38, 24);                     // подземное озеро
-    case "sea": return x > 25 && y > 44 && y < 50 + (x - 25) * 0.5067 - 3; // море правее линии берега, ниже горизонта
-    case "abyss": return ellipse(50, 84, 34, 17) || (x >= 48 && x <= 57 && y >= 54); // водопад и воронка
-    default: return false;
-  }
+function depthScale(key, y) {
+  const horizon = ZONE_HORIZON[key] ?? 40;
+  const t = Math.max(0, Math.min(1, (y - horizon) / (96 - horizon)));
+  return 0.62 + t * 0.58; // у горизонта ~0.62, у переднего края ~1.20
 }
 
 function buildBoard() {
@@ -491,7 +477,7 @@ function buildBoard() {
   board.innerHTML = "";
   const SVGNS = "http://www.w3.org/2000/svg";
   ZONES.forEach(zone => {
-    const pts = samplePath(PATH_CONTROLS[zone.taskKey], 30);
+    const pts = uniformPath(zone.taskKey);
     const panel = document.createElement("div");
     panel.className = "zone-panel path-panel";
     panel.innerHTML = zoneSceneSVG(zone.taskKey) +
@@ -526,13 +512,13 @@ function buildBoard() {
       const pos = zone.from + i;
       const kind = cellKind(pos);
       const cell = document.createElement("div");
-      cell.className = "cell path-cell" + (isWaterPoint(zone.taskKey, pt[0], pt[1]) ? " water-cell" : "");
+      cell.className = "cell path-cell";
       cell.dataset.pos = pos;
       cell.title = cellTitle(pos);
       cell.style.left = pt[0] + "%";
       cell.style.top = pt[1] + "%";
       // Перспектива: дальние клетки (выше на картинке) чуть меньше передних.
-      cell.style.setProperty("--s", (0.86 + pt[1] / 100 * 0.30).toFixed(2));
+      cell.style.setProperty("--s", depthScale(zone.taskKey, pt[1]).toFixed(2));
       // Камень поворачивается по направлению тропы, чтобы лежать на грунте.
       const prevPt = pts[Math.max(0, i - 1)], nextPt = pts[Math.min(pts.length - 1, i + 1)];
       const angDeg = Math.atan2(nextPt[1] - prevPt[1], (nextPt[0] - prevPt[0]) * 1.85) * 180 / Math.PI;
@@ -718,6 +704,9 @@ function advanceTurn() {
   $("rollBtn").disabled = false;
   $("rollResult").textContent = `Ход игрока ${players[current].name}. Нажмите кубик!`;
   renderAll();
+  // Камера фокусируется на месте текущего игрока
+  const focusEl = cellElByPos(players[current].pos);
+  if (focusEl) focusEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
 }
 
 async function resolveLanding(player) {
