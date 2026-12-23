@@ -437,47 +437,89 @@ function cellTitle(pos) {
   return zone.name;
 }
 
+/* Извилистые маршруты по зонам: контрольные точки [x%, y%] на иллюстрации зоны.
+   Между ними точки клеток распределяются равномерно по длине пути. */
+const PATH_CONTROLS = {
+  desert: [[5,84],[18,90],[30,82],[42,90],[54,82],[66,90],[78,82],[90,88],[95,74],[88,58],[74,52],[60,60],[46,50],[32,58],[18,52],[8,42],[14,28],[28,24],[42,30],[56,22],[70,28],[82,20],[94,24]],
+  mountains: [[5,86],[18,76],[10,62],[24,54],[38,62],[52,52],[44,38],[58,30],[72,40],[86,28],[95,38],[87,54],[72,48],[78,64],[90,74],[76,86],[60,78],[46,86],[32,78],[18,86],[8,72],[20,60],[36,68],[52,58],[68,66],[84,56],[95,64]],
+  cave: [[5,84],[18,74],[10,58],[24,50],[38,58],[54,48],[68,56],[82,48],[94,58],[90,74],[74,80],[58,72],[42,82],[26,72],[12,80],[18,62],[32,68],[46,58],[60,66],[74,58],[88,66],[94,80],[82,90],[64,84],[46,90],[28,84]],
+  sea: [[5,80],[18,88],[32,80],[46,88],[60,80],[74,88],[88,80],[95,66],[88,50],[74,56],[60,46],[46,54],[32,44],[18,52],[8,38],[16,24],[30,30],[44,20],[58,28],[72,18],[86,26],[95,16]],
+  abyss: [[6,84],[24,90],[48,84],[72,90],[90,82],[94,64],[82,50],[64,56],[46,48],[30,56],[20,44],[30,30],[46,24],[62,30],[72,20],[84,28],[80,42],[64,40],[52,46],[58,58],[46,64],[52,52],[50,44]]
+};
+const STONE_CLS = { desert: "stone-desert", mountains: "stone-mountains", cave: "stone-cave", sea: "stone-sea", abyss: "stone-abyss" };
+
+function samplePath(controls, count) {
+  const segLen = [];
+  let total = 0;
+  for (let i = 1; i < controls.length; i++) {
+    const dx = (controls[i][0] - controls[i-1][0]) * 1.85, dy = controls[i][1] - controls[i-1][1];
+    const len = Math.hypot(dx, dy);
+    segLen.push(len); total += len;
+  }
+  const pts = [];
+  let seg = 0, segPos = 0;
+  for (let i = 0; i < count; i++) {
+    let target = total * i / (count - 1);
+    seg = 0; segPos = 0;
+    while (seg < segLen.length - 1 && segPos + segLen[seg] < target) { segPos += segLen[seg]; seg++; }
+    const t = segLen[seg] === 0 ? 0 : (target - segPos) / segLen[seg];
+    const a = controls[seg], b = controls[Math.min(seg + 1, controls.length - 1)];
+    pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  }
+  return pts;
+}
+
 function buildBoard() {
   const board = $("board");
   board.innerHTML = "";
+  const SVGNS = "http://www.w3.org/2000/svg";
   ZONES.forEach(zone => {
+    const pts = samplePath(PATH_CONTROLS[zone.taskKey], 30);
     const panel = document.createElement("div");
-    panel.className = "zone-panel";
+    panel.className = "zone-panel path-panel";
     panel.innerHTML = zoneSceneSVG(zone.taskKey) +
       `<img class="zone-photo" src="images/zones/${zone.taskKey}.jpg" alt="" loading="lazy" onerror="this.remove()">`;
     const inner = document.createElement("div");
-    inner.className = "zone-panel-inner";
+    inner.className = "zone-panel-inner path-inner";
     panel.appendChild(inner);
     board.appendChild(panel);
 
-    const hero = document.createElement("div");
-    hero.className = "zone-hero";
-    hero.innerHTML = `<img src="images/zones/${zone.taskKey}.jpg" alt="" loading="lazy" onerror="this.remove()">` +
-      `<div class="zone-hero-caption"><span>${zone.icon} ${zone.name}</span><span>клетки ${zone.from}–${zone.to}</span></div>`;
-    inner.appendChild(hero);
+    const sign = document.createElement("div");
+    sign.className = "zone-sign";
+    sign.innerHTML = `<span>${zone.icon} ${zone.name}</span><span class="zone-sign-range">клетки ${zone.from}–${zone.to}</span>`;
+    inner.appendChild(sign);
 
-    for (let decadeStart = zone.from; decadeStart <= zone.to; decadeStart += 10) {
-      const rowIndex = Math.floor((decadeStart - 1) / 10);
-      const row = document.createElement("div");
-      row.className = "board-row";
-      const numbers = [];
-      for (let pos = decadeStart; pos < Math.min(decadeStart + 10, zone.to + 1); pos++) numbers.push(pos);
-      if (rowIndex % 2 === 1) numbers.reverse(); // «змейка»: ряд идёт справа налево
-      numbers.forEach(pos => {
-        const kind = cellKind(pos);
-        const cell = document.createElement("div");
-        cell.className = `cell ${zone.cls}` +
-          (kind === "task" ? " task-cell" : "") +
-          (kind === "choice" ? " choice-cell" : "") +
-          (kind === "trap" ? " trap-cell" : "") +
-          (kind === "finish" ? " finish-cell" : "");
-        cell.dataset.pos = pos;
-        cell.title = cellTitle(pos);
-        cell.innerHTML = `<span class="cell-num">${pos}</span><span class="cell-icon">${cellIcon(kind)}</span><div class="tokens" id="tokens-${pos}"></div>`;
-        row.appendChild(cell);
-      });
-      inner.appendChild(row);
-    }
+    // Тропа под клетками
+    const svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("class", "path-svg");
+    svg.setAttribute("viewBox", "0 0 1000 540");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("aria-hidden", "true");
+    const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${(p[0] * 10).toFixed(1)} ${(p[1] * 5.4).toFixed(1)}`).join(" ");
+    ["path-under", "path-main"].forEach(cls => {
+      const path = document.createElementNS(SVGNS, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("class", cls);
+      svg.appendChild(path);
+    });
+    inner.appendChild(svg);
+
+    // Клетки-«камни» вдоль тропы
+    pts.forEach((pt, i) => {
+      const pos = zone.from + i;
+      const kind = cellKind(pos);
+      const cell = document.createElement("div");
+      cell.className = "cell path-cell";
+      cell.dataset.pos = pos;
+      cell.title = cellTitle(pos);
+      cell.style.left = pt[0] + "%";
+      cell.style.top = pt[1] + "%";
+      cell.innerHTML =
+        `<span class="stone ${STONE_CLS[zone.taskKey]} stone-${kind}"><span class="stone-num">${pos}</span></span>` +
+        `<span class="cell-icon">${cellIcon(kind)}</span>` +
+        `<div class="tokens" id="tokens-${pos}"></div>`;
+      inner.appendChild(cell);
+    });
   });
 }
 
