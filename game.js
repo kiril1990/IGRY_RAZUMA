@@ -450,10 +450,11 @@ function buildBoard() {
     panel.appendChild(inner);
     board.appendChild(panel);
 
-    const banner = document.createElement("div");
-    banner.className = "zone-banner " + zone.banner;
-    banner.innerHTML = `<span>${zone.icon} ${zone.name}</span><span>клетки ${zone.from}–${zone.to}</span>`;
-    inner.appendChild(banner);
+    const hero = document.createElement("div");
+    hero.className = "zone-hero";
+    hero.innerHTML = `<img src="images/zones/${zone.taskKey}.jpg" alt="" loading="lazy" onerror="this.remove()">` +
+      `<div class="zone-hero-caption"><span>${zone.icon} ${zone.name}</span><span>клетки ${zone.from}–${zone.to}</span></div>`;
+    inner.appendChild(hero);
 
     for (let decadeStart = zone.from; decadeStart <= zone.to; decadeStart += 10) {
       const rowIndex = Math.floor((decadeStart - 1) / 10);
