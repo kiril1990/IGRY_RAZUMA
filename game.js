@@ -82,6 +82,143 @@ const TASKS = {
   ]
 };
 
+/* ================= ФИГУРКИ ПЕРСОНАЖЕЙ (SVG, псевдо-3D) ================= */
+/* Руки/ноги/крылья/хвост — отдельные группы: CSS анимирует их при ходьбе. */
+
+const CHAR_SVG = {
+  ork: `<svg class="char-svg" viewBox="0 0 64 84" aria-hidden="true">
+    <polygon points="23,14 9,8 20,21" fill="#579c2c"/><polygon points="41,14 55,8 44,21" fill="#579c2c"/>
+    <g class="limb arm-l"><rect x="13" y="28" width="8" height="21" rx="4" fill="#579c2c"/><circle cx="17" cy="50" r="5" fill="#579c2c"/></g>
+    <g class="limb arm-r"><rect x="43" y="28" width="8" height="21" rx="4" fill="#579c2c"/><circle cx="47" cy="50" r="5" fill="#579c2c"/>
+      <g transform="rotate(24 48 52)"><rect x="45" y="40" width="6" height="20" rx="3" fill="#8a5a2b"/></g></g>
+    <g class="limb leg-l"><rect x="24" y="50" width="8" height="18" rx="3" fill="#579c2c"/><rect x="22" y="66" width="11" height="6" rx="2" fill="#3d2410"/></g>
+    <g class="limb leg-r"><rect x="34" y="50" width="8" height="18" rx="3" fill="#579c2c"/><rect x="32" y="66" width="11" height="6" rx="2" fill="#3d2410"/></g>
+    <rect x="19" y="26" width="26" height="23" rx="8" fill="#7a4a21"/>
+    <path d="M24 49 L40 49 L43 60 L21 60 Z" fill="#8a5a2b"/>
+    <rect x="19" y="42" width="26" height="6" fill="#3d2410"/><rect x="28" y="43" width="8" height="4" rx="1" fill="#f5c86e"/>
+    <circle cx="32" cy="17" r="10" fill="#6abe30"/><ellipse cx="32" cy="23" rx="7" ry="5" fill="#5aa82c"/>
+    <path d="M22 11 Q32 2 42 11 Q36 7 32 10 Q28 7 22 11" fill="#243b12"/>
+    <polygon points="26,24 28,24 27,19" fill="#fff"/><polygon points="36,24 38,24 37,19" fill="#fff"/>
+    <circle cx="28" cy="16" r="1.7" fill="#1d2b12"/><circle cx="36" cy="16" r="1.7" fill="#1d2b12"/>
+    <path d="M29 27 Q32 29 35 27" stroke="#2c4d14" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  </svg>`,
+  elf: `<svg class="char-svg" viewBox="0 0 64 84" aria-hidden="true">
+    <path d="M20 28 Q8 52 15 74 L30 56 Q24 40 24 28 Z" fill="#6d28a8" opacity=".9"/>
+    <polygon points="24,15 11,3 24,23" fill="#f2c9a4"/><polygon points="40,15 53,3 40,23" fill="#f2c9a4"/>
+    <g class="limb arm-l"><rect x="17" y="28" width="6" height="19" rx="3" fill="#2fa8a0"/><circle cx="20" cy="48" r="4" fill="#f2c9a4"/>
+      <path d="M13 36 Q5 48 13 60" stroke="#8a5a2b" stroke-width="2.5" fill="none" stroke-linecap="round"/></g>
+    <g class="limb arm-r"><rect x="41" y="28" width="6" height="19" rx="3" fill="#2fa8a0"/><circle cx="44" cy="48" r="4" fill="#f2c9a4"/></g>
+    <g class="limb leg-l"><rect x="25" y="50" width="7" height="19" rx="3" fill="#245c4c"/><rect x="23" y="67" width="10" height="6" rx="2" fill="#6b4423"/></g>
+    <g class="limb leg-r"><rect x="34" y="50" width="7" height="19" rx="3" fill="#245c4c"/><rect x="32" y="67" width="10" height="6" rx="2" fill="#6b4423"/></g>
+    <path d="M23 27 L41 27 L44 52 L20 52 Z" fill="#2fa8a0"/>
+    <rect x="21" y="42" width="22" height="5" fill="#174f47"/><rect x="29" y="43" width="6" height="3" fill="#f5c86e"/>
+    <path d="M21 10 Q32 1 43 10 L45 30 Q38 24 32 27 Q26 24 19 30 Z" fill="#f5d76e"/>
+    <circle cx="32" cy="17" r="9" fill="#f2c9a4"/>
+    <circle cx="29" cy="16" r="1.5" fill="#234"/><circle cx="35" cy="16" r="1.5" fill="#234"/>
+    <path d="M29 21 Q32 23 35 21" stroke="#8a5a3b" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+    <circle cx="26" cy="19" r="1.8" fill="#ffb3a0" opacity=".8"/><circle cx="38" cy="19" r="1.8" fill="#ffb3a0" opacity=".8"/>
+  </svg>`,
+  fairy: `<svg class="char-svg" viewBox="0 0 64 84" aria-hidden="true">
+    <g class="wing wing-l"><ellipse cx="16" cy="33" rx="14" ry="7" fill="rgba(255,182,255,.5)" stroke="rgba(255,255,255,.8)" transform="rotate(-32 16 33)"/><ellipse cx="18" cy="42" rx="10" ry="5" fill="rgba(182,220,255,.45)" transform="rotate(-14 18 42)"/></g>
+    <g class="wing wing-r"><ellipse cx="48" cy="33" rx="14" ry="7" fill="rgba(255,182,255,.5)" stroke="rgba(255,255,255,.8)" transform="rotate(32 48 33)"/><ellipse cx="46" cy="42" rx="10" ry="5" fill="rgba(182,220,255,.45)" transform="rotate(14 46 42)"/></g>
+    <g class="limb arm-l"><rect x="18" y="28" width="6" height="18" rx="3" fill="#ffd9b3"/><circle cx="21" cy="47" r="4" fill="#ffd9b3"/></g>
+    <g class="limb arm-r"><rect x="40" y="28" width="6" height="18" rx="3" fill="#ffd9b3"/><circle cx="43" cy="47" r="4" fill="#ffd9b3"/>
+      <line x1="45" y1="49" x2="54" y2="38" stroke="#f5c86e" stroke-width="2.5" stroke-linecap="round"/>
+      <polygon points="55,31 57,36 62,36 58,39 59,44 55,41 51,44 52,39 48,36 53,36" fill="#ffd94d"/></g>
+    <g class="limb leg-l"><rect x="26" y="56" width="6" height="15" rx="3" fill="#ffd9b3"/><ellipse cx="28" cy="72" rx="5" ry="2.6" fill="#ff5d8f"/></g>
+    <g class="limb leg-r"><rect x="34" y="56" width="6" height="15" rx="3" fill="#ffd9b3"/><ellipse cx="37" cy="72" rx="5" ry="2.6" fill="#ff5d8f"/></g>
+    <path d="M23 27 L41 27 L50 58 L14 58 Z" fill="#ff5d8f"/>
+    <circle cx="27" cy="40" r="2" fill="#ffd3e2"/><circle cx="36" cy="47" r="2" fill="#ffd3e2"/><circle cx="30" cy="52" r="2" fill="#ffd3e2"/>
+    <path d="M21 10 Q32 1 43 10 L44 26 Q37 21 32 24 Q27 21 20 26 Z" fill="#ff9ecb"/>
+    <circle cx="32" cy="17" r="9" fill="#ffd9b3"/>
+    <circle cx="29" cy="16" r="1.5" fill="#402040"/><circle cx="35" cy="16" r="1.5" fill="#402040"/>
+    <path d="M29 21 Q32 23 35 21" stroke="#b04a72" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+    <circle cx="25" cy="19" r="2" fill="#ff9ecb" opacity=".8"/><circle cx="39" cy="19" r="2" fill="#ff9ecb" opacity=".8"/>
+  </svg>`,
+  mermaid: `<svg class="char-svg" viewBox="0 0 64 84" aria-hidden="true">
+    <path d="M20 8 Q32 0 44 8 L47 38 Q40 32 38 40 L26 40 Q24 32 17 38 Z" fill="#e8546d"/>
+    <g class="limb arm-l"><rect x="17" y="28" width="6" height="18" rx="3" fill="#ffd9b3"/><circle cx="20" cy="47" r="4" fill="#ffd9b3"/></g>
+    <g class="limb arm-r"><rect x="41" y="28" width="6" height="18" rx="3" fill="#ffd9b3"/><circle cx="44" cy="47" r="4" fill="#ffd9b3"/></g>
+    <g class="tail">
+      <path d="M23 44 Q32 51 41 44 L44 64 Q38 71 32 66 Q26 71 20 64 Z" fill="#18b8a6"/>
+      <path d="M24 52 Q32 57 40 52 M25 59 Q32 63 39 59" stroke="rgba(255,255,255,.45)" stroke-width="1.6" fill="none"/>
+      <path d="M32 66 Q20 75 12 66 Q22 62 32 69 Q42 62 52 66 Q44 75 32 66" fill="#0f8f83"/>
+    </g>
+    <rect x="24" y="26" width="16" height="19" rx="6" fill="#ffd9b3"/>
+    <circle cx="27" cy="33" r="4.4" fill="#9d6bff"/><circle cx="37" cy="33" r="4.4" fill="#9d6bff"/>
+    <circle cx="32" cy="39" r="2" fill="#f5c86e"/>
+    <circle cx="32" cy="17" r="9" fill="#ffd9b3"/>
+    <path d="M23 13 Q32 5 41 13 Q36 9 32 11 Q28 9 23 13" fill="#e8546d"/>
+    <circle cx="29" cy="16" r="1.5" fill="#123"/><circle cx="35" cy="16" r="1.5" fill="#123"/>
+    <path d="M29 21 Q32 23 35 21" stroke="#b04a5e" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+    <circle cx="25" cy="19" r="2" fill="#ff9e9e" opacity=".85"/><circle cx="39" cy="19" r="2" fill="#ff9e9e" opacity=".85"/>
+  </svg>`
+};
+
+/* ================= НАРИСОВАННЫЕ СЦЕНЫ ЗОН ================= */
+
+function zoneSceneSVG(key) {
+  const open = `<svg class="zone-scene" viewBox="0 0 1000 430" preserveAspectRatio="xMidYMid slice" aria-hidden="true">`;
+  if (key === "desert") return open + `
+    <defs><linearGradient id="dsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd98a"/><stop offset=".6" stop-color="#f7a95c"/><stop offset="1" stop-color="#e07a3f"/></linearGradient></defs>
+    <rect width="1000" height="430" fill="url(#dsky)"/>
+    <circle cx="845" cy="72" r="72" fill="#fff3b0" opacity=".35"/><circle cx="845" cy="72" r="42" fill="#fff3b0"/>
+    <polygon points="90,330 210,190 330,330" fill="#b06a28" opacity=".85"/><polygon points="210,190 250,240 170,240" fill="#8a4f1c" opacity=".7"/>
+    <path d="M0 330 Q250 285 520 325 T1000 315 V430 H0 Z" fill="#e8a34e"/>
+    <path d="M0 375 Q300 335 620 368 T1000 360 V430 H0 Z" fill="#cf8433"/>
+    <g fill="#1f7a4d"><rect x="92" y="300" width="16" height="70" rx="8"/><rect x="74" y="318" width="12" height="34" rx="6"/><rect x="108" y="310" width="12" height="40" rx="6"/></g>
+    <g fill="#17603d"><rect x="900" y="315" width="14" height="60" rx="7"/><rect x="884" y="330" width="10" height="28" rx="5"/><rect x="914" y="326" width="10" height="32" rx="5"/></g>
+    <path d="M330 80 q10 -8 20 0 q10 -8 20 0 M390 105 q8 -6 16 0 q8 -6 16 0" stroke="#7a3c14" stroke-width="3" fill="none" stroke-linecap="round"/>
+  </svg>`;
+  if (key === "mountains") return open + `
+    <defs><linearGradient id="msky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d6fa8"/><stop offset=".6" stop-color="#a8a0d8"/><stop offset="1" stop-color="#e6c9e0"/></linearGradient></defs>
+    <rect width="1000" height="430" fill="url(#msky)"/>
+    <circle cx="120" cy="70" r="34" fill="#f5eeda" opacity=".9"/><circle cx="108" cy="62" r="30" fill="#a8a0d8" opacity=".55"/>
+    <ellipse cx="700" cy="75" rx="90" ry="20" fill="#fff" opacity=".65"/><ellipse cx="770" cy="62" rx="70" ry="16" fill="#fff" opacity=".5"/>
+    <polygon points="-40,400 180,150 400,400" fill="#5a6d94"/><polygon points="180,150 222,198 142,202" fill="#f2f6ff"/>
+    <polygon points="240,400 470,110 700,400" fill="#3f5175"/><polygon points="470,110 522,168 422,172" fill="#ffffff"/>
+    <polygon points="580,400 800,180 1040,400" fill="#52688f"/><polygon points="800,180 840,224 764,226" fill="#eef3ff"/>
+    <path d="M0 400 Q500 360 1000 395 V430 H0 Z" fill="#2c3a57"/>
+    <g fill="#16263f"><polygon points="40,400 62,340 84,400"/><polygon points="920,400 942,338 964,400"/><polygon points="880,400 898,352 916,400"/></g>
+  </svg>`;
+  if (key === "cave") return open + `
+    <defs><linearGradient id="cbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a0a18"/><stop offset="1" stop-color="#671636"/></linearGradient></defs>
+    <rect width="1000" height="430" fill="url(#cbg)"/>
+    <g fill="#1d0712"><polygon points="0,0 90,0 60,150 30,90"/><polygon points="120,0 230,0 180,120 150,60"/><polygon points="330,0 430,0 390,170 355,80"/><polygon points="560,0 680,0 630,130 595,55"/><polygon points="790,0 900,0 855,160 820,70"/><polygon points="930,0 1000,0 1000,120 960,60"/></g>
+    <polygon points="70,430 105,330 140,430" fill="#b06bff" opacity=".85"/><polygon points="112,430 132,360 152,430" fill="#ff5d8f" opacity=".8"/>
+    <polygon points="860,430 895,325 930,430" fill="#b06bff" opacity=".8"/><polygon points="902,430 920,365 938,430" fill="#59d6ff" opacity=".75"/>
+    <path d="M0 405 Q260 378 520 400 T1000 395 V430 H0 Z" fill="#1d0712"/>
+    <g fill="#ffd94d"><circle cx="250" cy="250" r="4"/><circle cx="420" cy="300" r="3"/><circle cx="610" cy="240" r="4"/><circle cx="740" cy="310" r="3"/><circle cx="340" cy="180" r="2.5"/><circle cx="520" cy="340" r="3"/></g>
+    <ellipse cx="500" cy="90" rx="340" ry="60" fill="#ff8fb0" opacity=".14"/>
+  </svg>`;
+  if (key === "sea") return open + `
+    <defs><linearGradient id="ssky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd9a0"/><stop offset=".55" stop-color="#ffb3c8"/><stop offset=".56" stop-color="#23b3c9"/><stop offset="1" stop-color="#0d6e8c"/></linearGradient></defs>
+    <rect width="1000" height="430" fill="url(#ssky)"/>
+    <circle cx="830" cy="78" r="40" fill="#fff3b0" opacity=".95"/>
+    <g stroke="#ffffff" stroke-width="4" fill="none" opacity=".65" stroke-linecap="round">
+      <path d="M40 300 Q120 282 200 300 T360 300 T520 300 T680 300 T840 300 T1000 300"/>
+      <path d="M-20 355 Q80 338 180 355 T380 355 T580 355 T780 355 T980 355" opacity=".7"/>
+      <path d="M60 405 Q160 390 260 405 T460 405 T660 405 T860 405" opacity=".5"/>
+    </g>
+    <g transform="translate(120 205)"><line x1="40" y1="55" x2="40" y2="-45" stroke="#5a3a1c" stroke-width="5"/><polygon points="44,-40 44,38 92,38" fill="#fff7ea"/><polygon points="36,-28 36,30 4,30" fill="#ffd3e2"/><path d="M-8 48 L96 48 L82 72 L8 72 Z" fill="#7a3c1c"/></g>
+    <g fill="#fff" opacity=".7"><circle cx="560" cy="330" r="6"/><circle cx="620" cy="360" r="4"/><circle cx="760" cy="325" r="5"/><circle cx="300" cy="380" r="4"/></g>
+    <polygon points="920,398 928,378 936,398 956,390 940,406 948,424 928,412 908,424 916,406 900,390" fill="#ff9f43"/>
+  </svg>`;
+  return open + `
+    <defs><radialGradient id="abg" cx=".5" cy=".35" r="1"><stop offset="0" stop-color="#57138c"/><stop offset=".55" stop-color="#2b0a4a"/><stop offset="1" stop-color="#0d021f"/></radialGradient></defs>
+    <rect width="1000" height="430" fill="url(#abg)"/>
+    <ellipse cx="450" cy="150" rx="330" ry="110" fill="#ff5d8f" opacity=".16"/><ellipse cx="640" cy="220" rx="260" ry="90" fill="#9d6bff" opacity=".16"/>
+    <g fill="none" stroke="#c9a7ff" opacity=".55" stroke-linecap="round">
+      <path d="M140 130 a90 90 0 1 1 90 90 a55 55 0 1 0 -55 -55 a28 28 0 1 1 28 28" stroke-width="7"/>
+      <path d="M820 90 a60 60 0 1 1 -60 60 a34 34 0 1 0 34 -34" stroke-width="5"/>
+    </g>
+    <g fill="#fff"><circle cx="90" cy="60" r="3"/><circle cx="260" cy="40" r="2.4"/><circle cx="520" cy="70" r="3"/><circle cx="700" cy="45" r="2.2"/><circle cx="940" cy="180" r="3"/><circle cx="180" cy="250" r="2.4"/><circle cx="880" cy="300" r="2.6"/><circle cx="60" cy="320" r="2.6"/><circle cx="430" cy="120" r="2"/><circle cx="760" cy="160" r="2"/></g>
+    <polygon points="0,430 120,330 260,430" fill="#16042c"/><polygon points="700,430 860,320 1000,430" fill="#16042c"/>
+    <g fill="#ff8fb0"><circle cx="300" cy="398" r="10"/><circle cx="330" cy="408" r="7"/><circle cx="660" cy="402" r="9"/></g>
+    <g fill="#d9c2ff"><circle cx="300" cy="412" r="4"/><circle cx="330" cy="420" r="3"/><circle cx="660" cy="415" r="4"/></g>
+  </svg>`;
+}
+
 /* ================= СОСТОЯНИЕ ================= */
 
 const $ = id => document.getElementById(id);
@@ -166,7 +303,7 @@ function renderSetup() {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "char-option" + (p.charId === c.id ? " active" : "");
-      b.innerHTML = `<span class="emoji">${c.emoji}</span><span class="cname">${c.name}</span><span class="cdesc">${c.desc}</span>`;
+      b.innerHTML = `<span class="char-figure">${CHAR_SVG[c.id]}</span><span class="cname">${c.name}</span><span class="cdesc">${c.desc}</span>`;
       b.addEventListener("click", () => { p.charId = c.id; renderSetup(); });
       opts.appendChild(b);
     });
@@ -245,10 +382,18 @@ function buildBoard() {
   const board = $("board");
   board.innerHTML = "";
   ZONES.forEach(zone => {
+    const panel = document.createElement("div");
+    panel.className = "zone-panel";
+    panel.innerHTML = zoneSceneSVG(zone.taskKey);
+    const inner = document.createElement("div");
+    inner.className = "zone-panel-inner";
+    panel.appendChild(inner);
+    board.appendChild(panel);
+
     const banner = document.createElement("div");
     banner.className = "zone-banner " + zone.banner;
     banner.innerHTML = `<span>${zone.icon} ${zone.name}</span><span>клетки ${zone.from}–${zone.to}</span>`;
-    board.appendChild(banner);
+    inner.appendChild(banner);
 
     for (let decadeStart = zone.from; decadeStart <= zone.to; decadeStart += 10) {
       const rowIndex = Math.floor((decadeStart - 1) / 10);
@@ -270,7 +415,7 @@ function buildBoard() {
         cell.innerHTML = `<span class="cell-num">${pos}</span><span class="cell-icon">${cellIcon(kind)}</span><div class="tokens" id="tokens-${pos}"></div>`;
         row.appendChild(cell);
       });
-      board.appendChild(row);
+      inner.appendChild(row);
     }
   });
 }
@@ -283,10 +428,9 @@ function renderTokens() {
     const box = $(`tokens-${p.pos}`);
     if (!box) return;
     const t = document.createElement("span");
-    t.className = "token" + (idx === current ? " active" : "");
-    t.style.background = p.color;
-    t.textContent = p.char.emoji;
+    t.className = "token3d" + (idx === current ? " active" : "") + (p.walking ? " walking" : "");
     t.title = `${p.name} — ${p.char.name} (клетка ${p.pos})`;
+    t.innerHTML = `<span class="token-shadow"></span><span class="fig-wrap" style="--face:${p.facing || 1};border-bottom:4px solid ${p.color}">${CHAR_SVG[p.charId]}</span>`;
     box.appendChild(t);
   });
   document.querySelectorAll(".cell").forEach(c =>
@@ -302,7 +446,7 @@ function renderStatus() {
     card.className = "status-card" + (idx === current && !gameOver ? " turn" : "");
     card.innerHTML =
       `<div class="sc-head"><span class="p-dot" style="background:${p.color}"></span>` +
-      `<span class="sc-emoji">${p.char.emoji}</span><span>${escapeHtml(p.name)}</span>` +
+      `<span class="sc-figure">${CHAR_SVG[p.charId]}</span><span>${escapeHtml(p.name)}</span>` +
       `<span class="sc-pos">${p.pos}</span></div>` +
       `<div class="sc-meta">${p.char.name} • ${zone.icon} ${zone.name}</div>` +
       `<div class="progress"><div style="width:${Math.round(p.pos / 150 * 100)}%;background:${p.color}"></div></div>` +
@@ -314,7 +458,7 @@ function renderStatus() {
 function updateCurrentUI() {
   const p = players[current];
   if (!p) return;
-  $("currentAvatar").textContent = p.char.emoji;
+  $("currentAvatar").innerHTML = CHAR_SVG[p.charId];
   $("currentAvatar").style.borderColor = p.color;
   $("currentName").textContent = p.name;
   const zone = getZone(p.pos);
@@ -398,13 +542,30 @@ async function offerTask(player) {
 
 function setDice(v) { $("dice").dataset.value = v; }
 
+function cellElByPos(pos) {
+  if (pos <= 0) return $("startStrip");
+  return document.querySelector(`.cell[data-pos="${pos}"]`);
+}
+
 async function animateMove(player, targetPos) {
   const dir = targetPos >= player.pos ? 1 : -1;
+  player.walking = true;
   while (player.pos !== targetPos) {
+    const fromEl = cellElByPos(player.pos);
+    const toEl = cellElByPos(player.pos + dir);
+    if (fromEl && toEl) {
+      const a = fromEl.getBoundingClientRect();
+      const b = toEl.getBoundingClientRect();
+      if (b.left + b.width / 2 < a.left + a.width / 2) player.facing = -1;
+      else if (b.left + b.width / 2 > a.left + a.width / 2) player.facing = 1;
+    }
     player.pos += dir;
+    // фигурка «шагает» внутри своей клетки перед переходом
     renderAll();
-    await wait(240);
+    await wait(260);
   }
+  player.walking = false;
+  renderAll();
 }
 
 function advanceTurn() {
@@ -543,7 +704,9 @@ $("startBtn").addEventListener("click", () => {
     color: PLAYER_COLORS[i],
     pos: 0,
     skipNext: false,
-    lastTask: null
+    lastTask: null,
+    walking: false,
+    facing: 1
   }));
   current = 0;
   gameOver = false;
