@@ -237,6 +237,8 @@ let setupPlayers = [
 let players = [];
 let current = 0;
 let traps = new Map(); // pos -> {target, back}
+let CELL_POINTS = [];
+const START_PT = [2.2, 10];
 let busy = false;
 let gameOver = false;
 
@@ -288,6 +290,13 @@ function playStep(player) {
   tone(base, .07, "triangle", .10, 0, base * .55);
 }
 function playDice() { for (let i = 0; i < 8; i++) noiseBurst(.035, .12, 900 + Math.random() * 900, i * .085); }
+/* Взвешенный кубик: 2 и 3 выпадают чаще остальных (среднее ~3.1 вместо 3.5) */
+function rollDiceBiased() {
+  const weights = [10, 28, 28, 16, 10, 8]; // 1..6, сумма 100
+  let r = Math.random() * 100;
+  for (let i = 0; i < 6; i++) { if ((r -= weights[i]) < 0) return i + 1; }
+  return 3;
+}
 function playTask() { tone(880, .12, "sine", .10); tone(1175, .16, "sine", .09, .09); }
 function playGood() { [523, 659, 784].forEach((f, i) => tone(f, .13, "triangle", .11, i * .09)); }
 function playBad() { tone(300, .35, "sawtooth", .08, 0, 130); tone(190, .3, "triangle", .09, .05, 90); }
@@ -469,12 +478,18 @@ function buildBoard() {
   const SVGNS = "http://www.w3.org/2000/svg";
   const pts = bigMapPath();
 
+  CELL_POINTS = pts;
   const panel = document.createElement("div");
   panel.className = "big-map-panel";
-  panel.innerHTML = `<img class="big-map-photo" src="images/big-map.jpg" alt="Большая карта: пять зон от пустыни до бездны" onerror="this.remove()">`;
+  panel.id = "mapViewport";
+  const world = document.createElement("div");
+  world.className = "map-world";
+  world.id = "mapWorld";
+  world.innerHTML = `<img class="big-map-photo" src="images/big-map.jpg" alt="Большая карта: пять зон от пустыни до бездны" onerror="this.remove()">`;
   const inner = document.createElement("div");
   inner.className = "zone-panel-inner path-inner";
-  panel.appendChild(inner);
+  world.appendChild(inner);
+  panel.appendChild(world);
   board.appendChild(panel);
 
   // Таблички зон по верхнему краю карты
@@ -522,6 +537,11 @@ function buildBoard() {
       `<div class="tokens" id="tokens-${pos}"></div>`;
     inner.appendChild(cell);
   });
+
+  const layer = document.createElement("div");
+  layer.className = "tokens-layer";
+  layer.id = "tokensLayer";
+  inner.appendChild(layer);
 }
 
 /* ================= РЕНДЕР ================= */
@@ -532,7 +552,7 @@ function renderTokens() {
     const box = $(`tokens-${p.pos}`);
     if (!box) return;
     const t = document.createElement("span");
-    t.className = "token3d" + (idx === current ? " active" : "") + (p.walking ? " walking" : "");
+    t.className = "token3d" + (idx === current ? " active" : "") + (p.walking ? " hidden-token" : "");
     t.title = `${p.name} — ${p.char.name} (клетка ${p.pos})`;
     t.innerHTML = `<span class="token-shadow"></span><span class="fig-wrap" style="--face:${p.facing || 1};border-bottom:4px solid ${p.color}">` +
       `<img class="token-cutout" src="images/characters/${p.charId}-cutout.png" alt=""></span>`;
@@ -578,14 +598,7 @@ function escapeHtml(s) {
   return s.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 }
 
-function addLog(text, cls = "") {
-  const log = $("gameLog");
-  const entry = document.createElement("div");
-  entry.className = "log-entry " + cls;
-  entry.textContent = text;
-  log.prepend(entry);
-  while (log.children.length > 60) log.lastChild.remove();
-}
+function addLog(text, cls = "") { /* журнал игры убран */ }
 
 /* ================= МОДАЛКИ ================= */
 
@@ -655,26 +668,118 @@ function cellElByPos(pos) {
   return document.querySelector(`.cell[data-pos="${pos}"]`);
 }
 
-async function animateMove(player, targetPos) {
-  const dir = targetPos >= player.pos ? 1 : -1;
-  player.walking = true;
-  while (player.pos !== targetPos) {
-    const fromEl = cellElByPos(player.pos);
-    const toEl = cellElByPos(player.pos + dir);
-    if (fromEl && toEl) {
-      const a = fromEl.getBoundingClientRect();
-      const b = toEl.getBoundingClientRect();
-      if (b.left + b.width / 2 < a.left + a.width / 2) player.facing = -1;
-      else if (b.left + b.width / 2 > a.left + a.width / 2) player.facing = 1;
-    }
-    player.pos += dir;
-    // фигурка «шагает»: звук шага + камера следует за игроком
-    renderAll();
-    playStep(player);
-    const camEl = cellElByPos(player.pos);
-    if (camEl) camEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
-    await wait(300);
+function worldPointForPos(pos) {
+  if (!pos || pos <= 0) return { x: START_PT[0], y: START_PT[1] };
+  const pt = CELL_POINTS[pos - 1] || START_PT;
+  return { x: pt[0], y: pt[1] };
+}
+
+/* Камера большой карты: видна только окрестность текущего игрока */
+let camX = 0, camY = 0, camAnimId = null;
+function applyCamera() {
+  const world = $("mapWorld");
+  if (world) world.style.transform = `translate(${-camX}px,${-camY}px)`;
+}
+function cameraTargetForPoint(pt) {
+  const vp = $("mapViewport"), world = $("mapWorld");
+  if (!vp || !world) return { x: 0, y: 0 };
+  const vw = vp.clientWidth, vh = vp.clientHeight;
+  const ww = world.clientWidth, wh = world.clientHeight;
+  const px = pt.x / 100 * ww, py = pt.y / 100 * wh;
+  return {
+    x: Math.max(0, Math.min(Math.max(0, ww - vw), px - vw / 2)),
+    y: Math.max(0, Math.min(Math.max(0, wh - vh), py - vh / 2))
+  };
+}
+function setCameraToPoint(pt) {
+  const t = cameraTargetForPoint(pt);
+  camX = t.x; camY = t.y; applyCamera();
+}
+function animateCameraToPoint(pt, dur = 550) {
+  const target = cameraTargetForPoint(pt);
+  const sx = camX, sy = camY, t0 = performance.now();
+  if (camAnimId) cancelAnimationFrame(camAnimId);
+  function step(now) {
+    const p = Math.min(1, (now - t0) / dur);
+    const e = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    camX = sx + (target.x - sx) * e;
+    camY = sy + (target.y - sy) * e;
+    applyCamera();
+    if (p < 1) camAnimId = requestAnimationFrame(step);
   }
+  camAnimId = requestAnimationFrame(step);
+}
+function followCameraAt(pt) {
+  const t = cameraTargetForPoint(pt);
+  camX += (t.x - camX) * 0.16;
+  camY += (t.y - camY) * 0.16;
+  applyCamera();
+}
+
+function createWalkerToken(player) {
+  const layer = $("tokensLayer");
+  if (!layer) return null;
+  const el = document.createElement("span");
+  el.className = "token3d walker-token walking";
+  el.title = `${player.name} — ${player.char.name}`;
+  el.innerHTML =
+    `<span class="token-nameplate" style="background:${player.color}">${escapeHtml(player.name)}</span>` +
+    `<span class="token-shadow"></span>` +
+    `<span class="fig-wrap" style="--face:${player.facing || 1};border-bottom:4px solid ${player.color}">` +
+    `<img class="token-cutout" src="images/characters/${player.charId}-cutout.png" alt=""></span>`;
+  const img = el.querySelector("img");
+  if (img) img.onerror = () => { el.querySelector(".fig-wrap").innerHTML = CHAR_SVG[player.charId]; };
+  layer.appendChild(el);
+  return el;
+}
+
+function placeWalker(el, pt) {
+  el.style.left = pt.x + "%";
+  el.style.top = pt.y + "%";
+  el.style.setProperty("--ws", depthScaleByY(pt.y).toFixed(2));
+}
+
+function animateWalkerSegment(el, a, b, dur) {
+  return new Promise(resolve => {
+    const t0 = performance.now();
+    function frame(now) {
+      const t = Math.min(1, (now - t0) / dur);
+      const e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      const pt = { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e };
+      placeWalker(el, pt);
+      followCameraAt(pt);
+      if (t < 1) requestAnimationFrame(frame); else resolve();
+    }
+    requestAnimationFrame(frame);
+  });
+}
+
+async function animateMove(player, targetPos) {
+  const fromPos = player.pos;
+  const dir = targetPos >= fromPos ? 1 : -1;
+  if (fromPos === targetPos) return;
+  player.walking = true;
+  renderTokens(); // прячем стоящую фишку — вместо неё идёт walker
+  const walker = createWalkerToken(player);
+  let prevPt = worldPointForPos(fromPos);
+  if (walker) placeWalker(walker, prevPt);
+  for (let p = fromPos + dir; ; p += dir) {
+    const pt = worldPointForPos(p);
+    if (Math.abs(pt.x - prevPt.x) > 0.01) player.facing = pt.x < prevPt.x ? -1 : 1;
+    if (walker) {
+      const fig = walker.querySelector(".fig-wrap");
+      if (fig) fig.style.setProperty("--face", player.facing);
+      playStep(player);
+      await animateWalkerSegment(walker, prevPt, pt, 430);
+    } else {
+      await wait(300);
+    }
+    player.pos = p;
+    renderStatus();
+    prevPt = pt;
+    if (p === targetPos) break;
+  }
+  if (walker) walker.remove();
   player.walking = false;
   renderAll();
 }
@@ -697,8 +802,7 @@ function advanceTurn() {
   $("rollResult").textContent = `Ход игрока ${players[current].name}. Нажмите кубик!`;
   renderAll();
   // Камера фокусируется на месте текущего игрока
-  const focusEl = cellElByPos(players[current].pos);
-  if (focusEl) focusEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+  animateCameraToPoint(worldPointForPos(players[current].pos));
 }
 
 async function resolveLanding(player) {
@@ -770,8 +874,7 @@ async function resolveLanding(player) {
 }
 
 function scrollToCell(pos) {
-  const cell = document.querySelector(`.cell[data-pos="${pos}"]`);
-  if (cell) cell.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+  animateCameraToPoint(worldPointForPos(pos));
 }
 
 $("rollBtn").addEventListener("click", async () => {
@@ -787,7 +890,7 @@ $("rollBtn").addEventListener("click", async () => {
   clearInterval(timer);
   diceEl.classList.remove("rolling");
 
-  const roll = 1 + rand(6);
+  const roll = rollDiceBiased();
   setDice(roll);
   $("rollResult").textContent = `🎲 ${player.name} выбрасывает: ${roll}!`;
   addLog(`${player.char.emoji} ${player.name} бросает кубик: ${roll}.`, "");
@@ -811,6 +914,7 @@ $("rollBtn").addEventListener("click", async () => {
 
 $("startBtn").addEventListener("click", () => {
   ensureAudio();
+  try { localStorage.setItem(AGE_KEY, "1"); } catch (_) {}
   validateSetup();
   if ($("startBtn").disabled) return;
 
@@ -838,6 +942,7 @@ $("startBtn").addEventListener("click", () => {
   $("rollBtn").disabled = false;
   $("rollResult").textContent = `Ход игрока ${players[0].name}. Нажмите кубик!`;
   renderAll();
+  setCameraToPoint(worldPointForPos(1));
   addLog(`🏁 Игра началась! ${players.map(p => `${p.char.emoji} ${p.name}`).join(", ")} — на старте.`, "gold");
   addLog(`🪤 В каждой двадцатке спрятана ловушка-откат — позиции случайны в этой партии.`, "");
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -864,3 +969,25 @@ $("rulesCloseBtn").addEventListener("click", () => $("rulesModal").classList.add
 $("rulesModal").addEventListener("click", e => { if (e.target === $("rulesModal")) $("rulesModal").classList.add("hidden"); });
 
 renderSetup();
+
+/* ================= ВОЗРАСТ: подтверждение один раз при первом запуске ================= */
+const AGE_KEY = "igryRazumaAgeConfirmedV1";
+function initAgeConfirm() {
+  try {
+    if (localStorage.getItem(AGE_KEY) === "1") {
+      const cb = $("adultConfirm");
+      cb.checked = true;
+      cb.disabled = true;
+      const label = document.querySelector(".adult-check span");
+      if (label) label.textContent = "Подтверждение возраста уже пройдено при первом запуске ✓";
+      validateSetup();
+    }
+  } catch (_) {}
+}
+initAgeConfirm();
+
+window.addEventListener("resize", () => {
+  if (players.length && !$("gameScreen").classList.contains("hidden")) {
+    setCameraToPoint(worldPointForPos(players[current].pos));
+  }
+});
