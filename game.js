@@ -314,10 +314,53 @@ function playGood() { [523, 659, 784].forEach((f, i) => tone(f, .13, "triangle",
 function playBad() { tone(300, .35, "sawtooth", .08, 0, 130); tone(190, .3, "triangle", .09, .05, 90); }
 function playWin() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .22, "triangle", .12, i * .12)); }
 
+/* Живой фон: шум ветра/моря меняется по зоне игрока, в пещере капает вода */
+let amb = null, ambTimer = null;
+function startAmbience() {
+  if (amb || !soundOn) return;
+  const ctx = ensureAudio(); if (!ctx) return;
+  try {
+    const len = ctx.sampleRate * 2;
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + .04 * w) / 1.04; data[i] = last * 3.2; }
+    const src = ctx.createBufferSource(); src.buffer = buffer; src.loop = true;
+    const filter = ctx.createBiquadFilter(); filter.type = "lowpass"; filter.frequency.value = 420; filter.Q.value = .6;
+    const gain = ctx.createGain(); gain.gain.setValueAtTime(0, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(.03, ctx.currentTime + 2);
+    src.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+    src.start();
+    amb = { src, filter, gain };
+    ambTimer = setInterval(updateAmbience, 1500);
+    updateAmbience(0);
+  } catch (_) {}
+}
+function stopAmbience() {
+  if (!amb) return;
+  clearInterval(ambTimer); ambTimer = null;
+  const a = amb; amb = null;
+  try {
+    a.gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + .4);
+    setTimeout(() => { try { a.src.stop(); } catch (_) {} }, 500);
+  } catch (_) {}
+}
+function updateAmbience(smooth = 1.2) {
+  if (!amb || !audioCtx) return;
+  const key = players.length ? getZone(players[current].pos).taskKey : "desert";
+  const prof = { desert: [380, .032], mountains: [540, .037], cave: [240, .020], sea: [720, .044], abyss: [170, .034] }[key] || [420, .03];
+  const t = audioCtx.currentTime;
+  amb.filter.frequency.linearRampToValueAtTime(prof[0], t + smooth);
+  amb.gain.gain.linearRampToValueAtTime(prof[1], t + smooth);
+  if (key === "cave" && Math.random() < .5) tone(1350, .09, "sine", .04, 0, 680);
+  if (key === "abyss" && Math.random() < .3) tone(72, .9, "sine", .045, 0, 58);
+  if (key === "sea" && Math.random() < .25) noiseBurst(.18, .03, 500);
+}
+
 $("soundBtn").addEventListener("click", () => {
   soundOn = !soundOn;
   $("soundBtn").textContent = soundOn ? "🔊 Звук: вкл" : "🔇 Звук: выкл";
-  if (soundOn) playGood();
+  if (soundOn) { playGood(); startAmbience(); } else stopAmbience();
 });
 
 /* ================= НАСТРОЙКА ИГРОКОВ ================= */
@@ -513,6 +556,44 @@ function buildBoard() {
   inner.className = "zone-panel-inner path-inner";
   world.appendChild(inner);
   panel.appendChild(world);
+
+  const ambLayer = document.createElement("div");
+  ambLayer.className = "ambient-layer";
+  const skyLayer = document.createElement("div");
+  skyLayer.className = "sky-layer";
+  inner.appendChild(ambLayer);
+  inner.appendChild(skyLayer);
+  buildAmbient(ambLayer, skyLayer);
+
+  const canvas = document.createElement("canvas");
+  canvas.className = "ambient-canvas";
+  canvas.id = "ambientCanvas";
+  panel.appendChild(canvas);
+  [["panel-light", ""], ["panel-vignette", ""], ["panel-fog", ""]].forEach(([cls]) => {
+    const d = document.createElement("div"); d.className = cls; panel.appendChild(d);
+  });
+  const banner = document.createElement("div");
+  banner.className = "zone-banner";
+  banner.id = "zoneBanner";
+  panel.appendChild(banner);
+  const zoom = document.createElement("div");
+  zoom.className = "map-zoom";
+  zoom.innerHTML = `<button type="button" data-zoom="in" title="Приблизить карту" aria-label="Приблизить">+</button>` +
+    `<button type="button" data-zoom="out" title="Отдалить карту" aria-label="Отдалить">−</button>` +
+    `<button type="button" data-zoom="home" title="К текущему игроку" aria-label="К игроку">◎</button>`;
+  zoom.querySelectorAll("button").forEach(btn => {
+    btn.addEventListener("pointerdown", e => e.stopPropagation());
+    btn.addEventListener("click", () => {
+      const pt = worldPointForPos(players.length ? players[current].pos : 1);
+      if (btn.dataset.zoom === "in") zoomCamera(1.3);
+      else if (btn.dataset.zoom === "out") zoomCamera(1 / 1.3);
+      else animateCameraToPoint(pt, 480);
+    });
+  });
+  panel.appendChild(zoom);
+  camScale = defaultCamScale();
+  startAmbientLoop();
+
   board.appendChild(panel);
 
   // Таблички зон по верхнему краю карты
@@ -559,6 +640,185 @@ function buildBoard() {
   inner.appendChild(ghost);
   panel.addEventListener("pointerdown", onMapPointerDown);
   panel.addEventListener("pointermove", onMapPointerMove);
+}
+
+/* ================= ЖИВОЙ МИР: декорации, облака, птицы, частицы зон ================= */
+
+const BIRD_SVG = `<svg viewBox="0 0 26 12" aria-hidden="true"><path d="M1 9 Q7 1 13 8 Q19 1 25 9" fill="none" stroke="rgba(22,16,34,.9)" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+
+function buildAmbient(ambLayer, skyLayer) {
+  const bandPct = key => BAND_TOP[key] / WORLD_H * 100;
+  const bandH = 752 / WORLD_H * 100;
+  const mk = (cls, parent, style) => {
+    const d = document.createElement("div");
+    d.className = cls;
+    if (style) d.style.cssText = style;
+    parent.appendChild(d);
+    return d;
+  };
+
+  // Вихрь Пучины (верх карты) — медленно вращающаяся спираль
+  const vortex = mk("abyss-vortex", ambLayer, "");
+  const spin = document.createElement("div");
+  spin.className = "vortex-spin";
+  vortex.appendChild(spin);
+
+  // Мерцание моря
+  mk("sea-shine", ambLayer, `top:${bandPct("sea")}%;height:${bandH}%`);
+
+  // Тёплое свечение каждой зоны
+  const glows = {
+    desert: "radial-gradient(60% 90% at 78% 20%,rgba(255,190,90,.5),transparent 70%)",
+    mountains: "radial-gradient(70% 90% at 20% 15%,rgba(190,215,255,.4),transparent 70%)",
+    cave: "radial-gradient(65% 90% at 50% 85%,rgba(255,120,60,.45),transparent 72%)",
+    sea: "radial-gradient(70% 90% at 50% 10%,rgba(120,230,255,.4),transparent 70%)",
+    abyss: "radial-gradient(60% 80% at 50% 45%,rgba(200,130,255,.45),transparent 70%)"
+  };
+  ZONES.forEach(z => {
+    mk("zone-glow", ambLayer,
+      `top:${bandPct(z.taskKey)}%;height:${bandH}%;background:${glows[z.taskKey]}`);
+  });
+
+  // Проплывающий туман в горах, пещере и над морем
+  [[64, 26], [72, 34], [47, 30], [27, 38]].forEach(([top, dur], i) => {
+    mk("fog-band", skyLayer,
+      `top:${top}%;animation-duration:${dur}s;animation-delay:${-i * 7}s`);
+  });
+
+  // Облака над всей картой (дрейфуют насквозь мира)
+  for (let i = 0; i < 16; i++) {
+    const top = (i * 6.1 + 3) % 97;
+    const w = 240 + (i * 53) % 240;
+    mk("cloud", skyLayer,
+      `top:${top}%;width:${w}px;opacity:${(.34 + (i % 4) * .09).toFixed(2)};` +
+      `animation-duration:${75 + (i % 5) * 24}s;animation-delay:${-((i * 11) % 80)}s`);
+  }
+
+  // Стаи птиц: пустыня, горы, море
+  const flockSpots = [[86, 95, -20], [63, 120, -55], [28, 105, -70]];
+  const birdOffsets = [[0, 12], [48, 0], [96, 18], [30, 30], [132, 8]];
+  flockSpots.forEach(([top, dur, delay]) => {
+    const flock = mk("flock", skyLayer, `top:${top}%;animation-duration:${dur}s;animation-delay:${delay}s`);
+    const bob = document.createElement("div");
+    bob.className = "flock-bob";
+    flock.appendChild(bob);
+    birdOffsets.forEach(([x, y], bi) => {
+      const b = document.createElement("span");
+      b.className = "bird";
+      b.style.left = x + "px";
+      b.style.top = y + "px";
+      b.style.animationDelay = (bi * .13) + "s";
+      b.innerHTML = BIRD_SVG;
+      bob.appendChild(b);
+    });
+  });
+
+  // Мерцающие искры/огоньки по всему миру
+  const glintColors = [
+    "radial-gradient(circle,#fff6d8,rgba(245,200,110,.85) 45%,transparent 72%)",
+    "radial-gradient(circle,#e8fbff,rgba(110,220,255,.85) 45%,transparent 72%)",
+    "radial-gradient(circle,#ffe8f6,rgba(255,120,200,.85) 45%,transparent 72%)"
+  ];
+  for (let i = 0; i < 26; i++) {
+    mk("glow-dot", ambLayer,
+      `left:${(i * 37) % 92 + 4}%;top:${(i * 53) % 94 + 3}%;background:${glintColors[i % 3]};animation-delay:${-(i * .37)}s`);
+  }
+
+  // Декорации мира: пальмы, сосны, кристаллы, кораллы, парящие камни.
+  // [эмодзи, зона (0 пустыня … 4 бездна), x%, доля высоты зоны, размер px]
+  const PROPS = [
+    ["🌴", 0, 15, .28, 52], ["🌵", 0, 66, .18, 40], ["🏺", 0, 30, .68, 34], ["🐪", 0, 85, .55, 46],
+    ["🌴", 0, 78, .85, 56], ["🦂", 0, 22, .5, 30],
+    ["🌲", 1, 13, .3, 50], ["🌲", 1, 86, .45, 54], ["🔥", 1, 34, .66, 38], ["⛏️", 1, 70, .72, 34], ["🌲", 1, 56, .22, 44],
+    ["💎", 2, 17, .3, 40], ["🔥", 2, 76, .5, 42], ["🔮", 2, 40, .62, 38], ["💎", 2, 63, .76, 34], ["💎", 2, 86, .24, 30],
+    ["🌴", 3, 11, .34, 48], ["🐚", 3, 30, .7, 34], ["🪸", 3, 50, .26, 42], ["🪸", 3, 71, .52, 38],
+    ["⛵", 3, 85, .66, 46], ["🐚", 3, 60, .86, 30],
+    ["🌀", 4, 26, .4, 44], ["🔮", 4, 72, .6, 40], ["✨", 4, 50, .3, 36], ["🌙", 4, 86, .5, 40]
+  ];
+  PROPS.forEach(([emo, zi, x, frac, size], i) => {
+    const topKey = ZONES[zi].taskKey;
+    const y = bandPct(topKey) + frac * bandH;
+    const d = mk("prop", ambLayer, `left:${x}%;top:${y}%;font-size:${size}px;animation-delay:${-(i * .53)}s`);
+    d.textContent = emo;
+  });
+}
+
+/* Экранные частицы по зоне камеры: песок, снег, угли, пузырьки, пыль Бездны */
+const AMB_PROFILES = [
+  { color: "rgba(255,214,150,", vx: [12, 36],  vy: [-4, 8],    size: [.8, 2.4], alpha: .55, spawn: 2 },
+  { color: "rgba(255,255,255,", vx: [-7, 7],   vy: [13, 32],   size: [1, 2.8],  alpha: .8,  spawn: 2 },
+  { color: "rgba(255,160,85,",  vx: [-6, 6],   vy: [-26, -9],  size: [1, 2.6],  alpha: .85, spawn: 2, glow: true },
+  { color: "rgba(185,240,255,", vx: [-4, 4],   vy: [-18, -7],  size: [1.4, 3.4], alpha: .75, spawn: 2, bubble: true },
+  { color: "rgba(216,170,255,", vx: [-9, 9],   vy: [-8, 8],    size: [1.2, 3.2], alpha: .85, spawn: 2, glow: true, swirl: true }
+];
+const ambParts = [];
+let ambLoopStarted = false, ambLastT = 0;
+function spawnAmbParticle(W, H, prof) {
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  let x = Math.random() * W, y = Math.random() * H;
+  if (prof.vy[1] < 0) y = H + 6; else if (prof.vy[0] > 2) y = -6;
+  if (prof.vx[0] > 5) x = -6;
+  return {
+    x, y,
+    vx: rnd(prof.vx[0], prof.vx[1]), vy: rnd(prof.vy[0], prof.vy[1]),
+    size: rnd(prof.size[0], prof.size[1]),
+    life: 0, max: rnd(2.5, 5.5), seed: Math.random() * 10
+  };
+}
+function startAmbientLoop() {
+  if (ambLoopStarted) return;
+  ambLoopStarted = true;
+  requestAnimationFrame(ambientFrame);
+}
+function ambientFrame(t) {
+  requestAnimationFrame(ambientFrame);
+  const canvas = $("ambientCanvas"), panel = $("mapViewport");
+  if (!canvas || !panel) return;
+  if ($("gameScreen").classList.contains("hidden")) { ambLastT = t; return; }
+  const W = panel.clientWidth, H = panel.clientHeight;
+  if (!W || !H) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+  if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  }
+  let ctx = null;
+  try { ctx = canvas.getContext("2d"); } catch (_) { return; }
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const dt = Math.min(.05, ambLastT ? (t - ambLastT) / 1000 : .016);
+  ambLastT = t;
+  const prof = AMB_PROFILES[zoneIndexAtPoint(cameraCenterPoint())];
+
+  if (ambParts.length < 120) {
+    for (let i = 0; i < prof.spawn; i++) ambParts.push(spawnAmbParticle(W, H, prof));
+  }
+  ctx.globalCompositeOperation = prof.glow ? "lighter" : "source-over";
+  for (let i = ambParts.length - 1; i >= 0; i--) {
+    const p = ambParts[i];
+    p.life += dt;
+    p.x += p.vx * dt + (prof.swirl ? Math.sin(t * .001 + p.seed) * 16 * dt : 0);
+    p.y += p.vy * dt + (prof.swirl ? Math.cos(t * .0013 + p.seed) * 10 * dt : 0);
+    if (p.life > p.max || p.x < -30 || p.x > W + 30 || p.y < -30 || p.y > H + 30) {
+      ambParts.splice(i, 1);
+      continue;
+    }
+    const a = prof.alpha * Math.sin(Math.PI * Math.min(1, p.life / p.max));
+    if (prof.bubble) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.strokeStyle = prof.color + a + ")";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fillStyle = prof.color + a + ")";
+      ctx.fill();
+    }
+  }
+  ctx.globalCompositeOperation = "source-over";
 }
 
 /* ================= РЕНДЕР ================= */
@@ -691,17 +951,20 @@ function worldPointForPos(pos) {
   return { x: pt[0], y: pt[1] };
 }
 
-/* Камера большой карты: видна только окрестность текущего игрока */
-let camX = 0, camY = 0, camAnimId = null;
+/* Камера большой карты: видна только окрестность текущего игрока.
+   camScale — приближение (зум кнопками +/− на карте). */
+let camX = 0, camY = 0, camAnimId = null, camScale = 1.35;
+function defaultCamScale() { return window.innerWidth < 600 ? 1.5 : 1.3; }
 function applyCamera() {
   const world = $("mapWorld");
-  if (world) world.style.transform = `translate(${-camX}px,${-camY}px)`;
+  if (world) world.style.transform = `translate(${-camX}px,${-camY}px) scale(${camScale})`;
 }
-function cameraTargetForPoint(pt) {
+function cameraTargetForPoint(pt, scale) {
+  const s = scale || camScale;
   const vp = $("mapViewport"), world = $("mapWorld");
   if (!vp || !world) return { x: 0, y: 0 };
   const vw = vp.clientWidth, vh = vp.clientHeight;
-  const ww = world.clientWidth, wh = world.clientHeight;
+  const ww = world.clientWidth * s, wh = world.clientHeight * s;
   const px = pt.x / 100 * ww, py = pt.y / 100 * wh;
   return {
     x: Math.max(0, Math.min(Math.max(0, ww - vw), px - vw / 2)),
@@ -712,15 +975,17 @@ function setCameraToPoint(pt) {
   const t = cameraTargetForPoint(pt);
   camX = t.x; camY = t.y; applyCamera();
 }
-function animateCameraToPoint(pt, dur = 550) {
-  const target = cameraTargetForPoint(pt);
-  const sx = camX, sy = camY, t0 = performance.now();
+function animateCameraToPoint(pt, dur = 550, scaleTo = null) {
+  const sTo = scaleTo === null ? camScale : scaleTo;
+  const target = cameraTargetForPoint(pt, sTo);
+  const sx = camX, sy = camY, ss = camScale, t0 = performance.now();
   if (camAnimId) cancelAnimationFrame(camAnimId);
   function step(now) {
     const p = Math.min(1, (now - t0) / dur);
     const e = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
     camX = sx + (target.x - sx) * e;
     camY = sy + (target.y - sy) * e;
+    camScale = ss + (sTo - ss) * e;
     applyCamera();
     if (p < 1) camAnimId = requestAnimationFrame(step);
   }
@@ -728,10 +993,55 @@ function animateCameraToPoint(pt, dur = 550) {
 }
 function followCameraAt(pt) {
   const t = cameraTargetForPoint(pt);
-  camX += (t.x - camX) * 0.16;
-  camY += (t.y - camY) * 0.16;
+  camX += (t.x - camX) * 0.18;
+  camY += (t.y - camY) * 0.18;
   applyCamera();
 }
+function zoomCamera(factor) {
+  if (!$("mapWorld")) return;
+  const pt = worldPointForPos(players.length ? players[current].pos : 1);
+  const ns = Math.max(1, Math.min(2.6, camScale * factor));
+  animateCameraToPoint(pt, 480, ns);
+}
+function cameraCenterPoint() {
+  const vp = $("mapViewport"), world = $("mapWorld");
+  if (!vp || !world) return { x: 50, y: 90 };
+  const ww = world.clientWidth * camScale, wh = world.clientHeight * camScale;
+  return {
+    x: Math.max(0, Math.min(100, (camX + vp.clientWidth / 2) / ww * 100)),
+    y: Math.max(0, Math.min(100, (camY + vp.clientHeight / 2) / wh * 100))
+  };
+}
+function zoneIndexAtPoint(pt) {
+  const y = pt.y;
+  if (y > BAND_TOP.desert / WORLD_H * 100) return 0;
+  if (y > BAND_TOP.mountains / WORLD_H * 100) return 1;
+  if (y > BAND_TOP.cave / WORLD_H * 100) return 2;
+  if (y > BAND_TOP.sea / WORLD_H * 100) return 3;
+  return 4;
+}
+let lastZoneAnnounced = -1, zoneBannerTimer = null;
+function announceZoneAtPoint(pt, force = false) {
+  if (!pt) return;
+  const idx = zoneIndexAtPoint(pt);
+  if (idx === lastZoneAnnounced && !force) return;
+  lastZoneAnnounced = idx;
+  const b = $("zoneBanner");
+  if (!b) return;
+  const z = ZONES[idx];
+  b.innerHTML = `<span>${z.icon} ${z.name}</span><small>клетки ${z.from}–${z.to}</small>`;
+  b.classList.add("show");
+  clearTimeout(zoneBannerTimer);
+  zoneBannerTimer = setTimeout(() => b.classList.remove("show"), 2400);
+}
+
+/* Походка каждого персонажа: шаг (px мира на покачивание), амплитуда, скорость (px мира/с) */
+const GAITS = {
+  ork:     { stride: 88, bob: 6,   rock: 3.2, speed: 470 },
+  elf:     { stride: 78, bob: 4.5, rock: 2.2, speed: 520 },
+  fairy:   { stride: 70, bob: 5,   rock: 1.8, speed: 540, hover: true },
+  mermaid: { stride: 90, bob: 6,   rock: 4,   speed: 500, glide: true }
+};
 
 function createWalkerToken(player) {
   const layer = $("tokensLayer");
@@ -739,11 +1049,12 @@ function createWalkerToken(player) {
   const el = document.createElement("span");
   el.className = "token3d walker-token walking";
   el.title = `${player.name} — ${player.char.name}`;
+  el.style.setProperty("--ring", player.color);
   el.innerHTML =
     `<span class="token-nameplate" style="background:${player.color}">${escapeHtml(player.name)}</span>` +
     `<span class="token-shadow"></span>` +
     `<span class="fig-wrap" style="--face:${player.facing || 1};border-bottom:4px solid ${player.color}">` +
-    `<img class="token-cutout" src="images/characters/${player.charId}-cutout.png" alt=""></span>`;
+    `<span class="walker-body"><img class="token-cutout" src="images/characters/${player.charId}-cutout.png" alt=""></span></span>`;
   const img = el.querySelector("img");
   if (img) img.onerror = () => { el.querySelector(".fig-wrap").innerHTML = CHAR_SVG[player.charId]; };
   layer.appendChild(el);
@@ -756,21 +1067,43 @@ function placeWalker(el, pt) {
   el.style.setProperty("--ws", depthScaleByY(pt.y).toFixed(2));
 }
 
-function animateWalkerSegment(el, a, b, dur) {
-  return new Promise(resolve => {
-    const t0 = performance.now();
-    function frame(now) {
-      const t = Math.min(1, (now - t0) / dur);
-      const e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-      const pt = { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e };
-      placeWalker(el, pt);
-      followCameraAt(pt);
-      if (t < 1) requestAnimationFrame(frame); else resolve();
-    }
-    requestAnimationFrame(frame);
-  });
+/* Пыль из-под ног / магические искры / пузырьки — по типу персонажа */
+function spawnStepFx(player, pt) {
+  const layer = $("tokensLayer");
+  if (!layer) return;
+  const isFairy = player.charId === "fairy";
+  const isMermaid = player.charId === "mermaid";
+  const fx = document.createElement("span");
+  if (isFairy || isMermaid) {
+    fx.className = "sparkle";
+    fx.style.background = isFairy
+      ? "radial-gradient(circle,#fff,#ffd97a 38%,transparent 72%)"
+      : "radial-gradient(circle,#fff,#8fe8ff 38%,transparent 72%)";
+  } else {
+    fx.className = "dust-puff";
+    fx.style.setProperty("--dx", ((Math.random() * 26 - 13) | 0) + "px");
+  }
+  fx.style.left = pt.x + "%";
+  fx.style.top = pt.y + "%";
+  layer.appendChild(fx);
+  setTimeout(() => fx.remove(), 750);
 }
 
+function spawnArrivalRing(pt, color) {
+  const layer = $("tokensLayer");
+  if (!layer) return;
+  const ring = document.createElement("span");
+  ring.className = "arrival-ring";
+  ring.style.left = pt.x + "%";
+  ring.style.top = pt.y + "%";
+  ring.style.borderColor = color;
+  layer.appendChild(ring);
+  setTimeout(() => ring.remove(), 900);
+}
+
+/* Живая ходьба: персонаж идёт непрерывным маршрутом по клеткам с постоянной
+   скоростью (без остановок на каждой клетке), тело покачивается в такт шагам,
+   тень дышит, из-под ног — пыль/искры, камера плавно следует за ним. */
 async function animateMove(player, targetPos) {
   const fromPos = player.pos;
   const dir = targetPos >= fromPos ? 1 : -1;
@@ -778,27 +1111,113 @@ async function animateMove(player, targetPos) {
   player.walking = true;
   renderTokens(); // прячем стоящую фишку — вместо неё идёт walker
   const walker = createWalkerToken(player);
-  let prevPt = worldPointForPos(fromPos);
-  if (walker) placeWalker(walker, prevPt);
-  for (let p = fromPos + dir; ; p += dir) {
-    const pt = worldPointForPos(p);
-    if (Math.abs(pt.x - prevPt.x) > 0.01) player.facing = pt.x < prevPt.x ? -1 : 1;
-    if (walker) {
-      const fig = walker.querySelector(".fig-wrap");
-      if (fig) fig.style.setProperty("--face", player.facing);
-      playStep(player);
-      await animateWalkerSegment(walker, prevPt, pt, 430);
-    } else {
-      await wait(300);
-    }
-    player.pos = p;
-    renderStatus();
-    prevPt = pt;
-    if (p === targetPos) break;
+  if (!walker) {
+    player.pos = targetPos;
+    player.walking = false;
+    renderAll();
+    return;
   }
-  if (walker) walker.remove();
+  const gait = GAITS[player.charId] || GAITS.elf;
+  const speed = gait.speed * (dir < 0 ? .85 : 1);
+
+  // Маршрут: все промежуточные клетки от начальной до целевой
+  const posList = [];
+  for (let pp = fromPos; ; pp += dir) {
+    posList.push(pp);
+    if (pp === targetPos) break;
+  }
+  const pts = posList.map(worldPointForPos);
+  const segLen = [], segEnd = [];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const dx = (pts[i].x - pts[i - 1].x) / 100 * 1248;
+    const dy = (pts[i].y - pts[i - 1].y) / 100 * WORLD_H;
+    const len = Math.hypot(dx, dy) || 1;
+    segLen.push(len);
+    total += len;
+    segEnd.push(total);
+  }
+
+  const bodyEl = walker.querySelector(".walker-body");
+  const shadowEl = walker.querySelector(".token-shadow");
+  const figEl = walker.querySelector(".fig-wrap");
+  placeWalker(walker, pts[0]);
+
+  await new Promise(resolve => {
+    let dist = 0, lastT = performance.now(), lastStep = -1, lastPos = fromPos;
+    function frame(now) {
+      const dt = Math.min(.05, (now - lastT) / 1000);
+      lastT = now;
+      dist += speed * dt;
+
+      // Текущий отрезок маршрута
+      let seg = segEnd.findIndex(e => dist <= e);
+      if (seg === -1) seg = segEnd.length - 1;
+      const segStart = seg === 0 ? 0 : segEnd[seg - 1];
+      const localT = segLen[seg] ? Math.max(0, Math.min(1, (dist - segStart) / segLen[seg])) : 1;
+      const a = pts[seg], b = pts[seg + 1];
+      const pt = { x: a.x + (b.x - a.x) * localT, y: a.y + (b.y - a.y) * localT };
+
+      // Направление взгляда/наклона — по отрезку
+      const dxPct = b.x - a.x;
+      if (Math.abs(dxPct) > 0.01) player.facing = dxPct < 0 ? -1 : 1;
+      if (figEl) figEl.style.setProperty("--face", player.facing);
+      const lean = dxPct > 0.05 ? 3.5 : dxPct < -0.05 ? -3.5 : 0;
+
+      // Пройденные клетки: обновляем позицию игрока и баннер зоны
+      const walkedPos = posList[Math.min(seg + (localT > .5 ? 1 : 0), posList.length - 1)];
+      if (walkedPos !== lastPos) {
+        lastPos = walkedPos;
+        player.pos = walkedPos;
+        renderStatus();
+      }
+      announceZoneAtPoint(pt);
+
+      placeWalker(walker, pt);
+      followCameraAt(pt);
+
+      // Походка: покачивание тела и дыхание тени в такт шагам
+      const zi = zoneIndexAtPoint(pt);
+      const gliding = gait.glide && zi === 3; // русалка в море скользит волной
+      const phase = dist / gait.stride * Math.PI;
+      let bob, rock;
+      if (gliding) {
+        bob = -4 - Math.sin(now * .006) * 5;
+        rock = Math.sin(now * .0042) * gait.rock;
+      } else if (gait.hover) { // фея парит и слегка подпрыгивает крыльями
+        bob = -10 - (0.5 + 0.5 * Math.sin(now * .02)) * 4;
+        rock = Math.sin(phase) * gait.rock;
+      } else {
+        bob = -Math.abs(Math.sin(phase)) * gait.bob;
+        rock = Math.sin(phase) * gait.rock;
+      }
+      if (bodyEl) bodyEl.style.transform = `translateY(${bob.toFixed(1)}px) rotate(${(rock + lean).toFixed(1)}deg)`;
+      if (shadowEl) {
+        const lift = Math.min(1, Math.abs(bob) / 16);
+        shadowEl.style.transform = `translateX(-50%) scaleX(${(1 - lift * .3).toFixed(2)})`;
+        shadowEl.style.opacity = (1 - lift * .35).toFixed(2);
+      }
+
+      // Шаги: звук и эффекты из-под ног
+      const stepIndex = Math.floor(dist / gait.stride);
+      if (stepIndex !== lastStep) {
+        lastStep = stepIndex;
+        if (!gliding) playStep(player);
+        spawnStepFx(player, pt);
+      }
+
+      if (dist >= total) { resolve(); return; }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  });
+
+  player.pos = targetPos;
+  spawnArrivalRing(worldPointForPos(targetPos), player.color);
+  walker.remove();
   player.walking = false;
   renderAll();
+  announceZoneAtPoint(worldPointForPos(targetPos));
 }
 
 function advanceTurn() {
@@ -820,6 +1239,7 @@ function advanceTurn() {
   renderAll();
   // Камера фокусируется на месте текущего игрока
   animateCameraToPoint(worldPointForPos(players[current].pos));
+  announceZoneAtPoint(worldPointForPos(players[current].pos));
 }
 
 async function resolveLanding(player) {
@@ -931,6 +1351,7 @@ $("rollBtn").addEventListener("click", async () => {
 
 $("startBtn").addEventListener("click", () => {
   ensureAudio();
+  startAmbience();
   try { localStorage.setItem(AGE_KEY, "1"); } catch (_) {}
   validateSetup();
   if ($("startBtn").disabled) return;
@@ -954,12 +1375,13 @@ $("startBtn").addEventListener("click", () => {
   buildBoard();
   $("setupScreen").classList.add("hidden");
   $("gameScreen").classList.remove("hidden");
-  $("gameLog").innerHTML = "";
+  const gameLogEl = $("gameLog"); if (gameLogEl) gameLogEl.innerHTML = "";
   setDice(6);
   $("rollBtn").disabled = false;
   $("rollResult").textContent = `Ход игрока ${players[0].name}. Нажмите кубик!`;
   renderAll();
   setCameraToPoint(worldPointForPos(1));
+  announceZoneAtPoint(worldPointForPos(1), true);
   addLog(`🏁 Игра началась! ${players.map(p => `${p.char.emoji} ${p.name}`).join(", ")} — на старте.`, "gold");
   addLog(`🪤 В каждой двадцатке спрятана ловушка-откат — позиции случайны в этой партии.`, "");
   window.scrollTo({ top: 0, behavior: "smooth" });
