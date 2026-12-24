@@ -238,7 +238,7 @@ let players = [];
 let current = 0;
 let traps = new Map(); // pos -> {target, back}
 let CELL_POINTS = [];
-const START_PT = [2.2, 10];
+const START_PT = [3, 96];
 let busy = false;
 let gameOver = false;
 
@@ -453,17 +453,27 @@ function cellTitle(pos) {
    меньше, у ближнего (нижнего) края больше. */
 const STONE_CLS = { desert: "stone-desert", mountains: "stone-mountains", cave: "stone-cave", sea: "stone-sea", abyss: "stone-abyss" };
 
+const BAND_TOP = { desert: 3008, mountains: 2256, cave: 1504, sea: 752, abyss: 0 };
+const WORLD_H = 3840;
 function bigMapPath() {
   const pts = [];
-  for (let col = 0; col < 10; col++) {
-    for (let step = 0; step < 15; step++) {
-      const row = col % 2 === 0 ? step : 14 - step;
-      const idx = col * 15 + step;
-      const x = 5 + col * 10 + Math.cos(idx * 2.1) * 0.7;
-      const y = 10 + row * 6 + Math.sin(idx * 1.7) * 0.5;
-      pts.push([x, y]);
+  const fracs = [0.82, 0.66, 0.50, 0.34, 0.18];
+  ZONES.forEach(zone => {
+    const top = BAND_TOP[zone.taskKey];
+    for (let r = 0; r < 5; r++) {
+      const y = (top + fracs[r] * 832) / WORLD_H * 100;
+      const xs = [];
+      for (let c = 0; c < 6; c++) xs.push(8 + c * (84 / 5));
+      if (r % 2 === 1) xs.reverse();
+      xs.forEach(x => {
+        const idx = pts.length;
+        pts.push([
+          Math.min(96, Math.max(4, x + Math.cos(idx * 2.1) * 1.0)),
+          Math.min(98, Math.max(2, y + Math.sin(idx * 1.9) * 0.35))
+        ]);
+      });
     }
-  }
+  });
   return pts;
 }
 
@@ -485,7 +495,7 @@ function buildBoard() {
   const world = document.createElement("div");
   world.className = "map-world";
   world.id = "mapWorld";
-  world.innerHTML = `<img class="big-map-photo" src="images/big-map.jpg" alt="Большая карта: пять зон от пустыни до бездны" onerror="this.remove()">`;
+  world.innerHTML = `<img class="big-map-photo" src="images/big-world.jpg" alt="Большая карта: пять зон от пустыни до бездны" onerror="this.remove()">`;
   const inner = document.createElement("div");
   inner.className = "zone-panel-inner path-inner";
   world.appendChild(inner);
@@ -496,25 +506,11 @@ function buildBoard() {
   ZONES.forEach((zone, i) => {
     const sign = document.createElement("div");
     sign.className = "zone-sign big-sign";
-    sign.style.left = (10 + i * 20) + "%";
+    sign.style.left = "10px";
+    sign.style.top = ((BAND_TOP[zone.taskKey] + 483) / WORLD_H * 100).toFixed(2) + "%";
     sign.innerHTML = `<span>${zone.icon} ${zone.name}</span><span class="zone-sign-range">клетки ${zone.from}–${zone.to}</span>`;
     inner.appendChild(sign);
   });
-
-  // Тропа под клетками
-  const svg = document.createElementNS(SVGNS, "svg");
-  svg.setAttribute("class", "path-svg");
-  svg.setAttribute("viewBox", "0 0 1000 562");
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("aria-hidden", "true");
-  const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${(p[0] * 10).toFixed(1)} ${(p[1] * 5.62).toFixed(1)}`).join(" ");
-  ["path-under", "path-main"].forEach(cls => {
-    const path = document.createElementNS(SVGNS, "path");
-    path.setAttribute("d", d);
-    path.setAttribute("class", cls);
-    svg.appendChild(path);
-  });
-  inner.appendChild(svg);
 
   // Клетки-«камни» вдоль тропы
   pts.forEach((pt, i) => {
