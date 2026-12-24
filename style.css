@@ -297,7 +297,7 @@ h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(2.2rem,6vw,3.6rem
   border:2px solid rgba(60,32,0,.65);box-shadow:0 5px 7px rgba(20,10,2,.55),inset 0 -6px 8px rgba(60,30,0,.35),inset 0 3px 5px rgba(255,255,255,.35)}
 .board .path-cell .stone-num{font-weight:900;font-size:.68rem;color:#4a2400;text-shadow:0 1px 0 rgba(255,255,255,.55)}
 .big-map-panel{position:relative;overflow:hidden;border-radius:20px;border:1px solid rgba(255,255,255,.22);
-  width:100%;max-width:560px;margin:0 auto;height:min(76vh,680px);min-height:440px;
+  width:100%;max-width:760px;margin:0 auto;height:min(84vh,760px);min-height:480px;
   box-shadow:0 14px 44px rgba(0,0,0,.5);background:linear-gradient(180deg,#2b1247,#12061f)}
 .map-world{position:absolute;left:0;top:0;width:1248px;aspect-ratio:1248/3840;z-index:0;will-change:transform;transform-origin:0 0}
 .tokens-layer{position:absolute;inset:0;z-index:6;pointer-events:none}
@@ -419,6 +419,20 @@ h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(2.2rem,6vw,3.6rem
 @media (prefers-reduced-motion:reduce){
   .cloud,.flock,.fog-band,.vortex-spin,.sea-shine,.zone-glow,.prop,.glow-dot,.panel-light{animation:none!important}
 }
+
+
+/* ===== Полноценный мир на канвасе + джойстик ===== */
+.world-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.joy-base{position:absolute;left:16px;bottom:16px;width:118px;height:118px;border-radius:50%;z-index:13;
+  background:rgba(20,10,40,.38);border:2px solid rgba(255,255,255,.4);touch-action:none;
+  box-shadow:inset 0 0 24px rgba(0,0,0,.45),0 8px 20px rgba(0,0,0,.4)}
+.joy-base::before,.joy-base::after{content:"";position:absolute;background:rgba(255,255,255,.28)}
+.joy-base::before{left:50%;top:10px;width:2px;height:calc(100% - 20px);transform:translateX(-50%)}
+.joy-base::after{top:50%;left:10px;height:2px;width:calc(100% - 20px);transform:translateY(-50%)}
+.joy-knob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;z-index:2;
+  background:radial-gradient(circle at 35% 30%,#ffe9b8,#f5c86e 55%,#b9832f);
+  box-shadow:0 6px 16px rgba(0,0,0,.55);transform:translate(-50%,-50%)}
+@media (max-width:560px){ .joy-base{width:104px;height:104px;left:12px;bottom:12px} }
 
 @media (max-width:900px){
   .layout{grid-template-columns:1fr}

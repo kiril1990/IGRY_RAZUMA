@@ -508,317 +508,2070 @@ function cellTitle(pos) {
    меньше, у ближнего (нижнего) края больше. */
 const STONE_CLS = { desert: "stone-desert", mountains: "stone-mountains", cave: "stone-cave", sea: "stone-sea", abyss: "stone-abyss" };
 
-const BAND_TOP = { desert: 3008, mountains: 2256, cave: 1504, sea: 752, abyss: 0 };
-const WORLD_H = 3840;
-function bigMapPath() {
+/* ================= ПОЛНОЦЕННЫЙ ИГРОВОЙ МИР (Canvas RPG) =================
+   Мир 2400x5200 рисуется кодом каждый кадр: ландшафт пяти зон, объекты,
+   живые существа с поведением, вода, свет. Персонаж управляется игроком
+   (джойстик / WASD / клик по карте) и идёт сам — после броска кубика нужно
+   дойти до камня назначения (подсвечен лучом). */
+
+const WORLD_W = 2400, WORLD_H = 5200, ZONE_H = WORLD_H / 5;
+const ZONE_TOP = zi => (4 - zi) * ZONE_H; // zi: 0 пустыня (низ) … 4 бездна (верх)
+function zoneIndexAtY(y) {
+  return Math.max(0, Math.min(4, Math.floor((WORLD_H - y) / ZONE_H)));
+}
+function shoreYAt(x) {
+  return ZONE_TOP(3) + ZONE_H * 0.70 + Math.sin(x * 0.008) * 22 + Math.sin(x * 0.021) * 8;
+}
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* Камни 1–150 по миру: 5 рядов змейкой в каждой зоне, снизу вверх */
+function defaultStoneWorld() {
   const pts = [];
-  const fracs = [0.82, 0.66, 0.50, 0.34, 0.18];
-  ZONES.forEach(zone => {
-    const top = BAND_TOP[zone.taskKey];
+  const rowFrac = [0.10, 0.30, 0.50, 0.70, 0.88]; // от низа зоны вверх
+  const colFrac = [0.10, 0.26, 0.42, 0.58, 0.74, 0.90];
+  for (let zi = 0; zi < 5; zi++) {
+    const bot = ZONE_TOP(zi) + ZONE_H;
     for (let r = 0; r < 5; r++) {
-      const y = (top + fracs[r] * 832) / WORLD_H * 100;
-      const xs = [];
-      for (let c = 0; c < 6; c++) xs.push(8 + c * (84 / 5));
+      const y = bot - rowFrac[r] * ZONE_H;
+      const xs = colFrac.map(f => f * WORLD_W);
       if (r % 2 === 1) xs.reverse();
       xs.forEach(x => {
         const idx = pts.length;
         pts.push([
-          Math.min(96, Math.max(4, x + Math.cos(idx * 2.1) * 1.0)),
-          Math.min(98, Math.max(2, y + Math.sin(idx * 1.9) * 0.35))
+          Math.max(90, Math.min(WORLD_W - 90, x + Math.cos(idx * 2.1) * 18)),
+          Math.max(80, Math.min(WORLD_H - 80, y + Math.sin(idx * 1.9) * 14))
         ]);
       });
     }
-  });
+  }
   return pts;
 }
+function spawnCampPoint() {
+  const s1 = CELL_POINTS[0] || [240, 5076];
+  return { x: s1[0] - 150, y: s1[1] - 120 };
+}
+function spawnPointFor(i) {
+  const c = spawnCampPoint();
+  const offs = [[-78, 46], [78, 54], [-104, -16], [104, -8]];
+  const o = offs[i % offs.length];
+  return {
+    x: Math.max(44, Math.min(WORLD_W - 44, c.x + o[0])),
+    y: Math.max(44, Math.min(WORLD_H - 44, c.y + o[1]))
+  };
+}
 
-function depthScaleByY(y) {
-  const t = Math.max(0, Math.min(1, (y - 6) / 90));
-  return 0.62 + t * 0.56; // у дальнего края ~0.62, у ближнего ~1.18
+/* Глобальное состояние мира */
+let worldProps = [], worldCreatures = [];
+let camFocus = { x: 240, y: 4956 }, camGoal = { x: 240, y: 4956 }, camMode = "goto";
+let camZoom = 1, zoomTarget = 1;
+let tapTarget = null;
+let joyVec = { x: 0, y: 0, active: false };
+let worldT = 0;
+
+const PROP_RADIUS = {
+  palm: 16, pine: 15, tree: 17, cactus: 12, rock: 20, deadBush: 11, bones: 10,
+  stalagmite: 16, crystal: 13, brazier: 12, coral: 12, runestone: 15,
+  obelisk: 17, tent: 30, cabin: 42, hut: 40, campfire: 20, portal: 60, floatRock: 0
+};
+function genProps(stones) {
+  const rng = mulberry32(987654321);
+  const props = [];
+  const camp = { x: stones[0][0] - 150, y: stones[0][1] - 120 };
+  const nearStone = (x, y, d) => stones.some(s => Math.hypot(s[0] - x, s[1] - y) < d);
+  const nearProp = (x, y, d) => props.some(pr => Math.hypot(pr.x - x, pr.y - y) < d);
+  function add(type, x, y, scaleMul) {
+    props.push({
+      type, x, y, zone: zoneIndexAtY(y),
+      r: PROP_RADIUS[type] || 14,
+      seed: rng(), scale: (scaleMul || 1) * (0.85 + rng() * 0.45),
+      phase: rng() * Math.PI * 2
+    });
+  }
+  const zoneTypes = [
+    ["cactus", "cactus", "rock", "deadBush", "bones", "palm"],
+    ["pine", "pine", "pine", "rock", "rock", "bush"],
+    ["stalagmite", "stalagmite", "crystal", "rock", "brazier"],
+    null, // море — отдельно (вода/суша)
+    ["floatRock", "runestone", "crystal", "obelisk", "rock"]
+  ];
+  const zoneCounts = [24, 30, 28, 26, 24];
+  for (let zi = 0; zi < 5; zi++) {
+    for (let n = 0; n < zoneCounts[zi]; n++) {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const x = 70 + rng() * (WORLD_W - 140);
+        const y = ZONE_TOP(zi) + 70 + rng() * (ZONE_H - 140);
+        if (nearStone(x, y, 112) || nearProp(x, y, 66)) continue;
+        if (Math.hypot(x - camp.x, y - camp.y) < 190) continue;
+        let type;
+        if (zi === 3) {
+          const inWater = y < shoreYAt(x) - 40;
+          type = inWater
+            ? (rng() < .62 ? "coral" : "rock")
+            : ["palm", "palm", "rock", "bush"][(rng() * 4) | 0];
+        } else {
+          const pool = zoneTypes[zi];
+          type = pool[(rng() * pool.length) | 0];
+        }
+        add(type, x, y);
+        break;
+      }
+    }
+  }
+  // Рукотворные места: лагерь старта, хижины, портал финиша, жаровни у пещерных камней
+  add("campfire", camp.x, camp.y, 1.25);
+  add("tent", Math.max(80, camp.x - 150), camp.y + 74, 1.1);
+  add("tent", Math.min(WORLD_W - 80, camp.x + 156), camp.y + 92, 1.1);
+  add("brazier", Math.max(60, camp.x - 88), camp.y - 66, 1);
+  add("brazier", Math.min(WORLD_W - 60, camp.x + 96), camp.y - 58, 1);
+  add("cabin", 620, ZONE_TOP(1) + 540, 1.35);
+  add("hut", 1820, shoreYAt(1820) + 140, 1.3);
+  add("portal", Math.min(WORLD_W - 120, stones[149][0] + 240), Math.max(190, stones[149][1] - 175), 1.3);
+  for (let posNum = 66; posNum <= 88; posNum += 8) {
+    const s = stones[posNum - 1];
+    add("brazier", s[0] + 118, s[1] + 52, 1);
+  }
+  return props;
+}
+function genCreatures(stones) {
+  const rng = mulberry32(424242);
+  const out = [];
+  const nearStone = (x, y, d) => stones.some(s => Math.hypot(s[0] - x, s[1] - y) < d);
+  const plan = [
+    [0, [["camel", 2], ["scorpion", 3]]],
+    [1, [["deer", 3], ["goat", 3], ["rabbit", 3]]],
+    [2, [["bat", 4], ["spider", 3]]],
+    [3, [["crab", 4], ["gull", 3], ["fish", 3]]],
+    [4, [["wisp", 4], ["bat", 2]]]
+  ];
+  plan.forEach(([zi, types]) => {
+    types.forEach(([type, count]) => {
+      for (let n = 0; n < count; n++) {
+        for (let attempt = 0; attempt < 30; attempt++) {
+          let x = 90 + rng() * (WORLD_W - 180);
+          let y = ZONE_TOP(zi) + 90 + rng() * (ZONE_H - 180);
+          if (type === "fish") y = ZONE_TOP(3) + 90 + rng() * 430;
+          if (type === "gull") y = Math.max(ZONE_TOP(3) + 60, Math.min(ZONE_TOP(3) + ZONE_H - 60, shoreYAt(x) - 30 + rng() * 170));
+          if (nearStone(x, y, 72)) continue;
+          out.push({
+            type, x, y, homeX: x, homeY: y, tx: x, ty: y,
+            state: "idle", timer: rng() * 2.5, phase: rng() * 20,
+            face: rng() < .5 ? -1 : 1, seed: rng(),
+            moving: false, dirX: 1, dirY: 0
+          });
+          break;
+        }
+      }
+    });
+  });
+  return out;
+}
+
+/* ================= ПОСТРОЕНИЕ МИРА НА ЭКРАНЕ ================= */
+
+function resizeCanvasWorld() {
+  const canvas = $("worldCanvas"), panel = $("mapViewport");
+  if (!canvas || !panel) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = panel.clientWidth, h = panel.clientHeight;
+  if (!w || !h) return;
+  const nw = Math.round(w * dpr), nh = Math.round(h * dpr);
+  if (canvas.width !== nw || canvas.height !== nh) { canvas.width = nw; canvas.height = nh; }
+  canvas._cssW = w; canvas._cssH = h; canvas._dpr = dpr;
+}
+function clientToWorldPoint(clientX, clientY) {
+  const canvas = $("worldCanvas");
+  if (!canvas) return { x: WORLD_W / 2, y: WORLD_H / 2 };
+  const r = canvas.getBoundingClientRect();
+  const vr = viewRect();
+  return {
+    x: vr.l + (clientX - r.left) / vr.scale,
+    y: vr.t + (clientY - r.top) / vr.scale
+  };
 }
 
 function buildBoard() {
   const board = $("board");
   board.innerHTML = "";
-  const SVGNS = "http://www.w3.org/2000/svg";
-  const pts = bigMapPath();
-  pts.forEach((pt, i) => { if (customPoints[i]) pts[i] = customPoints[i].slice(); });
-
+  const pts = defaultStoneWorld();
+  pts.forEach((pt, i) => {
+    if (customPoints[i]) pts[i] = [customPoints[i][0] / 100 * WORLD_W, customPoints[i][1] / 100 * WORLD_H];
+  });
   CELL_POINTS = pts;
+  worldProps = genProps(pts);
+  worldCreatures = genCreatures(pts);
+  wfx = [];
+  ambPartsW = [];
+
+  const ss = $("startStrip");
+  if (ss) ss.classList.add("hidden");
+
   const panel = document.createElement("div");
   panel.className = "big-map-panel";
   panel.id = "mapViewport";
-  const world = document.createElement("div");
-  world.className = "map-world";
-  world.id = "mapWorld";
-  world.innerHTML = `<img class="big-map-photo" src="images/big-world.jpg" alt="Большая карта: пять зон от пустыни до бездны" onerror="this.remove()">`;
-  const inner = document.createElement("div");
-  inner.className = "zone-panel-inner path-inner";
-  world.appendChild(inner);
-  panel.appendChild(world);
-
-  const ambLayer = document.createElement("div");
-  ambLayer.className = "ambient-layer";
-  const skyLayer = document.createElement("div");
-  skyLayer.className = "sky-layer";
-  inner.appendChild(ambLayer);
-  inner.appendChild(skyLayer);
-  buildAmbient(ambLayer, skyLayer);
 
   const canvas = document.createElement("canvas");
-  canvas.className = "ambient-canvas";
-  canvas.id = "ambientCanvas";
+  canvas.className = "world-canvas";
+  canvas.id = "worldCanvas";
   panel.appendChild(canvas);
-  [["panel-light", ""], ["panel-vignette", ""], ["panel-fog", ""]].forEach(([cls]) => {
-    const d = document.createElement("div"); d.className = cls; panel.appendChild(d);
-  });
+
   const banner = document.createElement("div");
   banner.className = "zone-banner";
   banner.id = "zoneBanner";
   panel.appendChild(banner);
+
   const zoom = document.createElement("div");
   zoom.className = "map-zoom";
-  zoom.innerHTML = `<button type="button" data-zoom="in" title="Приблизить карту" aria-label="Приблизить">+</button>` +
-    `<button type="button" data-zoom="out" title="Отдалить карту" aria-label="Отдалить">−</button>` +
+  zoom.innerHTML = `<button type="button" data-zoom="in" title="Приблизить мир" aria-label="Приблизить">+</button>` +
+    `<button type="button" data-zoom="out" title="Отдалить мир" aria-label="Отдалить">−</button>` +
     `<button type="button" data-zoom="home" title="К текущему игроку" aria-label="К игроку">◎</button>`;
   zoom.querySelectorAll("button").forEach(btn => {
     btn.addEventListener("pointerdown", e => e.stopPropagation());
     btn.addEventListener("click", () => {
-      const pt = worldPointForPos(players.length ? players[current].pos : 1);
-      if (btn.dataset.zoom === "in") zoomCamera(1.3);
-      else if (btn.dataset.zoom === "out") zoomCamera(1 / 1.3);
-      else animateCameraToPoint(pt, 480);
+      if (btn.dataset.zoom === "in") zoomCamera(1.25);
+      else if (btn.dataset.zoom === "out") zoomCamera(1 / 1.25);
+      else {
+        const p = players.length ? players[current] : null;
+        if (p && p.wx !== undefined) { camGoal = { x: p.wx, y: p.wy }; camMode = "follow"; }
+      }
     });
   });
   panel.appendChild(zoom);
-  camScale = defaultCamScale();
-  startAmbientLoop();
 
-  board.appendChild(panel);
-
-  // Таблички зон по верхнему краю карты
-  ZONES.forEach((zone, i) => {
-    const sign = document.createElement("div");
-    sign.className = "zone-sign big-sign";
-    sign.style.left = "10px";
-    sign.style.top = ((BAND_TOP[zone.taskKey] + 483) / WORLD_H * 100).toFixed(2) + "%";
-    sign.innerHTML = `<span>${zone.icon} ${zone.name}</span><span class="zone-sign-range">клетки ${zone.from}–${zone.to}</span>`;
-    inner.appendChild(sign);
-  });
-
-  // Клетки-«камни» вдоль тропы
-  pts.forEach((pt, i) => {
-    const pos = i + 1;
-    const zone = ZONES[Math.floor(i / 30)];
-    const kind = cellKind(pos);
-    const cell = document.createElement("div");
-    cell.className = "cell path-cell";
-    cell.dataset.pos = pos;
-    cell.title = cellTitle(pos);
-    cell.style.left = pt[0] + "%";
-    cell.style.top = pt[1] + "%";
-    cell.style.setProperty("--s", depthScaleByY(pt[1]).toFixed(2));
-    const prevPt = pts[Math.max(0, i - 1)], nextPt = pts[Math.min(pts.length - 1, i + 1)];
-    const angDeg = Math.atan2(nextPt[1] - prevPt[1], (nextPt[0] - prevPt[0]) * 1.85) * 180 / Math.PI;
-    cell.style.setProperty("--rot", Math.max(-18, Math.min(18, angDeg)).toFixed(1) + "deg");
-    cell.innerHTML =
-      `<span class="stone ${STONE_CLS[zone.taskKey]} stone-${kind}"><span class="stone-num">${pos}</span></span>` +
-      `<span class="cell-icon">${cellIcon(kind)}</span>` +
-      `<div class="tokens" id="tokens-${pos}"></div>`;
-    inner.appendChild(cell);
-  });
-
-  const layer = document.createElement("div");
-  layer.className = "tokens-layer";
-  layer.id = "tokensLayer";
-  inner.appendChild(layer);
+  const joy = document.createElement("div");
+  joy.className = "joy-base";
+  joy.id = "joyBase";
+  joy.innerHTML = `<div class="joy-knob" id="joyKnob"></div>`;
+  panel.appendChild(joy);
+  attachJoystick();
 
   const ghost = document.createElement("div");
   ghost.className = "edit-ghost hidden";
   ghost.id = "editGhost";
   ghost.textContent = "1";
-  inner.appendChild(ghost);
+  panel.appendChild(ghost);
+
   panel.addEventListener("pointerdown", onMapPointerDown);
   panel.addEventListener("pointermove", onMapPointerMove);
+
+  camZoom = zoomTarget = defaultZoomLevel();
+  camFocus = { x: pts[0][0] - 150, y: pts[0][1] - 120 };
+  camGoal = { x: camFocus.x, y: camFocus.y };
+  camMode = "goto";
+  tapTarget = null;
+  pendingQuest = null;
+  lastZoneAnnounced = -1;
+
+  board.appendChild(panel);
+  resizeCanvasWorld();
+  startWorldLoop();
 }
 
-/* ================= ЖИВОЙ МИР: декорации, облака, птицы, частицы зон ================= */
 
-const BIRD_SVG = `<svg viewBox="0 0 26 12" aria-hidden="true"><path d="M1 9 Q7 1 13 8 Q19 1 25 9" fill="none" stroke="rgba(22,16,34,.9)" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+/* ================= ЖИВОЙ МИР: ВВОД, ФИЗИКА, ОБНОВЛЕНИЕ ================= */
 
-function buildAmbient(ambLayer, skyLayer) {
-  const bandPct = key => BAND_TOP[key] / WORLD_H * 100;
-  const bandH = 752 / WORLD_H * 100;
-  const mk = (cls, parent, style) => {
-    const d = document.createElement("div");
-    d.className = cls;
-    if (style) d.style.cssText = style;
-    parent.appendChild(d);
-    return d;
-  };
+let wfx = [], ambPartsW = [], cloudShadows = [], skyBirds = [];
+let lastWorldT = 0, worldLoopStarted = false;
+const keysDown = new Set();
 
-  // Вихрь Пучины (верх карты) — медленно вращающаяся спираль
-  const vortex = mk("abyss-vortex", ambLayer, "");
-  const spin = document.createElement("div");
-  spin.className = "vortex-spin";
-  vortex.appendChild(spin);
+window.addEventListener("keydown", e => {
+  keysDown.add(e.code);
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)
+    && players.length && !$("gameScreen").classList.contains("hidden")) e.preventDefault();
+});
+window.addEventListener("keyup", e => keysDown.delete(e.code));
 
-  // Мерцание моря
-  mk("sea-shine", ambLayer, `top:${bandPct("sea")}%;height:${bandH}%`);
-
-  // Тёплое свечение каждой зоны
-  const glows = {
-    desert: "radial-gradient(60% 90% at 78% 20%,rgba(255,190,90,.5),transparent 70%)",
-    mountains: "radial-gradient(70% 90% at 20% 15%,rgba(190,215,255,.4),transparent 70%)",
-    cave: "radial-gradient(65% 90% at 50% 85%,rgba(255,120,60,.45),transparent 72%)",
-    sea: "radial-gradient(70% 90% at 50% 10%,rgba(120,230,255,.4),transparent 70%)",
-    abyss: "radial-gradient(60% 80% at 50% 45%,rgba(200,130,255,.45),transparent 70%)"
-  };
-  ZONES.forEach(z => {
-    mk("zone-glow", ambLayer,
-      `top:${bandPct(z.taskKey)}%;height:${bandH}%;background:${glows[z.taskKey]}`);
-  });
-
-  // Проплывающий туман в горах, пещере и над морем
-  [[64, 26], [72, 34], [47, 30], [27, 38]].forEach(([top, dur], i) => {
-    mk("fog-band", skyLayer,
-      `top:${top}%;animation-duration:${dur}s;animation-delay:${-i * 7}s`);
-  });
-
-  // Облака над всей картой (дрейфуют насквозь мира)
-  for (let i = 0; i < 16; i++) {
-    const top = (i * 6.1 + 3) % 97;
-    const w = 240 + (i * 53) % 240;
-    mk("cloud", skyLayer,
-      `top:${top}%;width:${w}px;opacity:${(.34 + (i % 4) * .09).toFixed(2)};` +
-      `animation-duration:${75 + (i % 5) * 24}s;animation-delay:${-((i * 11) % 80)}s`);
-  }
-
-  // Стаи птиц: пустыня, горы, море
-  const flockSpots = [[86, 95, -20], [63, 120, -55], [28, 105, -70]];
-  const birdOffsets = [[0, 12], [48, 0], [96, 18], [30, 30], [132, 8]];
-  flockSpots.forEach(([top, dur, delay]) => {
-    const flock = mk("flock", skyLayer, `top:${top}%;animation-duration:${dur}s;animation-delay:${delay}s`);
-    const bob = document.createElement("div");
-    bob.className = "flock-bob";
-    flock.appendChild(bob);
-    birdOffsets.forEach(([x, y], bi) => {
-      const b = document.createElement("span");
-      b.className = "bird";
-      b.style.left = x + "px";
-      b.style.top = y + "px";
-      b.style.animationDelay = (bi * .13) + "s";
-      b.innerHTML = BIRD_SVG;
-      bob.appendChild(b);
-    });
-  });
-
-  // Мерцающие искры/огоньки по всему миру
-  const glintColors = [
-    "radial-gradient(circle,#fff6d8,rgba(245,200,110,.85) 45%,transparent 72%)",
-    "radial-gradient(circle,#e8fbff,rgba(110,220,255,.85) 45%,transparent 72%)",
-    "radial-gradient(circle,#ffe8f6,rgba(255,120,200,.85) 45%,transparent 72%)"
-  ];
-  for (let i = 0; i < 26; i++) {
-    mk("glow-dot", ambLayer,
-      `left:${(i * 37) % 92 + 4}%;top:${(i * 53) % 94 + 3}%;background:${glintColors[i % 3]};animation-delay:${-(i * .37)}s`);
-  }
-
-  // Декорации мира: пальмы, сосны, кристаллы, кораллы, парящие камни.
-  // [эмодзи, зона (0 пустыня … 4 бездна), x%, доля высоты зоны, размер px]
-  const PROPS = [
-    ["🌴", 0, 15, .28, 52], ["🌵", 0, 66, .18, 40], ["🏺", 0, 30, .68, 34], ["🐪", 0, 85, .55, 46],
-    ["🌴", 0, 78, .85, 56], ["🦂", 0, 22, .5, 30],
-    ["🌲", 1, 13, .3, 50], ["🌲", 1, 86, .45, 54], ["🔥", 1, 34, .66, 38], ["⛏️", 1, 70, .72, 34], ["🌲", 1, 56, .22, 44],
-    ["💎", 2, 17, .3, 40], ["🔥", 2, 76, .5, 42], ["🔮", 2, 40, .62, 38], ["💎", 2, 63, .76, 34], ["💎", 2, 86, .24, 30],
-    ["🌴", 3, 11, .34, 48], ["🐚", 3, 30, .7, 34], ["🪸", 3, 50, .26, 42], ["🪸", 3, 71, .52, 38],
-    ["⛵", 3, 85, .66, 46], ["🐚", 3, 60, .86, 30],
-    ["🌀", 4, 26, .4, 44], ["🔮", 4, 72, .6, 40], ["✨", 4, 50, .3, 36], ["🌙", 4, 86, .5, 40]
-  ];
-  PROPS.forEach(([emo, zi, x, frac, size], i) => {
-    const topKey = ZONES[zi].taskKey;
-    const y = bandPct(topKey) + frac * bandH;
-    const d = mk("prop", ambLayer, `left:${x}%;top:${y}%;font-size:${size}px;animation-delay:${-(i * .53)}s`);
-    d.textContent = emo;
-  });
+function hash2(x, y) {
+  const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return h - Math.floor(h);
+}
+function rrPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
-/* Экранные частицы по зоне камеры: песок, снег, угли, пузырьки, пыль Бездны */
-const AMB_PROFILES = [
-  { color: "rgba(255,214,150,", vx: [12, 36],  vy: [-4, 8],    size: [.8, 2.4], alpha: .55, spawn: 2 },
-  { color: "rgba(255,255,255,", vx: [-7, 7],   vy: [13, 32],   size: [1, 2.8],  alpha: .8,  spawn: 2 },
-  { color: "rgba(255,160,85,",  vx: [-6, 6],   vy: [-26, -9],  size: [1, 2.6],  alpha: .85, spawn: 2, glow: true },
-  { color: "rgba(185,240,255,", vx: [-4, 4],   vy: [-18, -7],  size: [1.4, 3.4], alpha: .75, spawn: 2, bubble: true },
-  { color: "rgba(216,170,255,", vx: [-9, 9],   vy: [-8, 8],    size: [1.2, 3.2], alpha: .85, spawn: 2, glow: true, swirl: true }
-];
-const ambParts = [];
-let ambLoopStarted = false, ambLastT = 0;
-function spawnAmbParticle(W, H, prof) {
-  const rnd = (a, b) => a + Math.random() * (b - a);
-  let x = Math.random() * W, y = Math.random() * H;
-  if (prof.vy[1] < 0) y = H + 6; else if (prof.vy[0] > 2) y = -6;
-  if (prof.vx[0] > 5) x = -6;
-  return {
-    x, y,
-    vx: rnd(prof.vx[0], prof.vx[1]), vy: rnd(prof.vy[0], prof.vy[1]),
-    size: rnd(prof.size[0], prof.size[1]),
-    life: 0, max: rnd(2.5, 5.5), seed: Math.random() * 10
-  };
-}
-function startAmbientLoop() {
-  if (ambLoopStarted) return;
-  ambLoopStarted = true;
-  requestAnimationFrame(ambientFrame);
-}
-function ambientFrame(t) {
-  requestAnimationFrame(ambientFrame);
-  const canvas = $("ambientCanvas"), panel = $("mapViewport");
-  if (!canvas || !panel) return;
-  if ($("gameScreen").classList.contains("hidden")) { ambLastT = t; return; }
-  const W = panel.clientWidth, H = panel.clientHeight;
-  if (!W || !H) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-  if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+function attachJoystick() {
+  const base = $("joyBase"), knob = $("joyKnob");
+  if (!base || !knob) return;
+  let pid = null;
+  function updateFromEvent(e) {
+    const r = base.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let dx = e.clientX - cx, dy = e.clientY - cy;
+    const len = Math.hypot(dx, dy), maxR = 38;
+    if (len > maxR) { dx = dx / len * maxR; dy = dy / len * maxR; }
+    knob.style.transform = `translate(-50%,-50%) translate(${dx}px,${dy}px)`;
+    joyVec.x = dx / maxR; joyVec.y = dy / maxR; joyVec.active = true;
+    tapTarget = null;
   }
-  let ctx = null;
-  try { ctx = canvas.getContext("2d"); } catch (_) { return; }
-  if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-
-  const dt = Math.min(.05, ambLastT ? (t - ambLastT) / 1000 : .016);
-  ambLastT = t;
-  const prof = AMB_PROFILES[zoneIndexAtPoint(cameraCenterPoint())];
-
-  if (ambParts.length < 120) {
-    for (let i = 0; i < prof.spawn; i++) ambParts.push(spawnAmbParticle(W, H, prof));
+  function reset() {
+    pid = null;
+    joyVec.x = 0; joyVec.y = 0; joyVec.active = false;
+    knob.style.transform = "translate(-50%,-50%)";
   }
-  ctx.globalCompositeOperation = prof.glow ? "lighter" : "source-over";
-  for (let i = ambParts.length - 1; i >= 0; i--) {
-    const p = ambParts[i];
-    p.life += dt;
-    p.x += p.vx * dt + (prof.swirl ? Math.sin(t * .001 + p.seed) * 16 * dt : 0);
-    p.y += p.vy * dt + (prof.swirl ? Math.cos(t * .0013 + p.seed) * 10 * dt : 0);
-    if (p.life > p.max || p.x < -30 || p.x > W + 30 || p.y < -30 || p.y > H + 30) {
-      ambParts.splice(i, 1);
-      continue;
+  base.addEventListener("pointerdown", e => {
+    e.stopPropagation();
+    pid = e.pointerId;
+    try { base.setPointerCapture(pid); } catch (_) {}
+    updateFromEvent(e);
+  });
+  base.addEventListener("pointermove", e => { if (e.pointerId === pid) updateFromEvent(e); });
+  base.addEventListener("pointerup", reset);
+  base.addEventListener("pointercancel", reset);
+}
+function inputVector() {
+  if (joyVec.active && Math.hypot(joyVec.x, joyVec.y) > .14) return { x: joyVec.x, y: joyVec.y };
+  let x = 0, y = 0;
+  if (keysDown.has("KeyA") || keysDown.has("ArrowLeft")) x -= 1;
+  if (keysDown.has("KeyD") || keysDown.has("ArrowRight")) x += 1;
+  if (keysDown.has("KeyW") || keysDown.has("ArrowUp")) y -= 1;
+  if (keysDown.has("KeyS") || keysDown.has("ArrowDown")) y += 1;
+  const len = Math.hypot(x, y);
+  if (len > 1) { x /= len; y /= len; }
+  return { x, y };
+}
+function modalIsOpen() {
+  const m = $("eventModal"), w = $("winModal");
+  return (m && !m.classList.contains("hidden")) || (w && !w.classList.contains("hidden"));
+}
+function collidesAt(x, y, r) {
+  if (x < 26 || x > WORLD_W - 26 || y < 26 || y > WORLD_H - 26) return true;
+  for (const pr of worldProps) {
+    if (!pr.r) continue;
+    const dx = pr.x - x, dy = pr.y - y, rr = pr.r + r;
+    if (dx * dx + dy * dy < rr * rr) return true;
+  }
+  return false;
+}
+function inWaterAt(x, y) {
+  return zoneIndexAtY(y) === 3 && y < shoreYAt(x);
+}
+const CHAR_SPEED_MOD = { ork: .97, elf: 1.06, fairy: 1.09, mermaid: .78 };
+function heroSpeed(p) {
+  let s = 338 * (CHAR_SPEED_MOD[p.charId] || 1);
+  const zi = zoneIndexAtY(p.wy);
+  if (zi === 3 && inWaterAt(p.wx, p.wy)) {
+    if (p.charId === "mermaid") s *= 1.38;
+    else if (p.charId === "fairy") s *= 1.0;
+    else {
+      const depth = shoreYAt(p.wx) - p.wy;
+      s *= Math.max(.45, .88 - depth / 900 * .42);
     }
-    const a = prof.alpha * Math.sin(Math.PI * Math.min(1, p.life / p.max));
-    if (prof.bubble) {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.strokeStyle = prof.color + a + ")";
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
+  } else if (p.charId === "mermaid") {
+    s *= 1.0; // на суше ползёт — в море её стихия
+  }
+  if (zi === 2) s *= .96;
+  if (zi === 4) s *= .93;
+  return s;
+}
+const STEP_DIST = { ork: 48, elf: 41, fairy: 30, mermaid: 44 };
+function updatePlayerControl(dt) {
+  const p = players[current];
+  if (!p || p.wx === undefined || editMode || modalIsOpen()) {
+    if (p) p._moveAmt = Math.max(0, (p._moveAmt || 0) - dt * 8);
+    return;
+  }
+  let vx = 0, vy = 0, hasInput = false;
+  const iv = inputVector();
+  if (Math.hypot(iv.x, iv.y) > .14) {
+    vx = iv.x; vy = iv.y; hasInput = true;
+    tapTarget = null;
+  } else if (tapTarget) {
+    const dx = tapTarget.x - p.wx, dy = tapTarget.y - p.wy;
+    const d = Math.hypot(dx, dy);
+    if (d < 12) tapTarget = null;
+    else { vx = dx / d; vy = dy / d; hasInput = true; }
+  }
+  let moved = 0;
+  if (hasInput) {
+    const sp = heroSpeed(p);
+    const mx = vx * sp * dt, my = vy * sp * dt;
+    let nx = p.wx + mx, ny = p.wy;
+    if (!collidesAt(nx, ny, 16)) { moved += Math.abs(nx - p.wx); p.wx = nx; }
+    ny = p.wy + my;
+    if (!collidesAt(p.wx, ny, 16)) { moved += Math.abs(ny - p.wy); p.wy = ny; }
+    if (moved > 0.01) {
+      const adx = vx, ady = vy;
+      const cur = p._dirX || 0, cuy = p._dirY || 1;
+      p._dirX = cur + (adx - cur) * Math.min(1, dt * 14);
+      p._dirY = cuy + (ady - cuy) * Math.min(1, dt * 14);
+      if (Math.abs(p._dirX) > .12) p._face = p._dirX < 0 ? -1 : 1;
+      p._phase = (p._phase || 0) + moved * 0.052;
+      p._stepAcc = (p._stepAcc || 0) + moved;
+      p._trailAcc = (p._trailAcc || 0) + moved;
+      const stepD = STEP_DIST[p.charId] || 44;
+      if (p._stepAcc >= stepD) { p._stepAcc -= stepD; spawnStepFx(p); }
+      if (p.charId === "fairy" && p._trailAcc > 26) { p._trailAcc = 0; spawnSparkleAt(p.wx, p.wy - 30, "rgba(255,220,140,"); }
+      if (p.charId === "mermaid" && inWaterAt(p.wx, p.wy) && p._trailAcc > 40) { p._trailAcc = 0; spawnSparkleAt(p.wx, p.wy - 8, "rgba(160,235,255,"); }
+    }
+  }
+  const targetAmt = moved > 0.01 ? 1 : 0;
+  p._moveAmt = (p._moveAmt || 0) + (targetAmt - (p._moveAmt || 0)) * Math.min(1, dt * 9);
+
+  // Зона игрока — для баннера при входе в новую зону
+  announceZoneAtPoint({ x: p.wx, y: p.wy });
+
+  // Дошёл до камня назначения?
+  checkQuestArrival(p);
+}
+
+const CREATURE_CFG = {
+  camel:    { speed: 46, flee: 120 },
+  scorpion: { speed: 88, flee: 190 },
+  deer:     { speed: 55, flee: 165 },
+  goat:     { speed: 50, flee: 140 },
+  rabbit:   { speed: 72, flee: 180 },
+  bat:      { speed: 98, flee: 150 },
+  spider:   { speed: 76, flee: 170 },
+  crab:     { speed: 62, flee: 150 },
+  gull:     { speed: 42, flee: 130 },
+  fish:     { speed: 0, flee: 0 },
+  wisp:     { speed: 82, flee: 120 }
+};
+function updateCreatures(dt) {
+  for (const c of worldCreatures) {
+    const cfg = CREATURE_CFG[c.type] || { speed: 50, flee: 130 };
+    c.timer -= dt;
+    c.moving = false;
+    if (c.type === "fish") continue;
+
+    // Ближайший игрок — убегать, если подошёл близко
+    let nearP = null, nd = 1e9;
+    for (const p of players) {
+      if (p.wx === undefined) continue;
+      const d = Math.hypot(p.wx - c.x, p.wy - c.y);
+      if (d < nd) { nd = d; nearP = p; }
+    }
+    let tx = null, ty = null, spd = 0;
+    if (nearP && nd < 125 && cfg.flee > 0 && c.type !== "wisp") {
+      tx = c.x + (c.x - nearP.wx); ty = c.y + (c.y - nearP.wy);
+      spd = cfg.flee;
+      c.state = "walk";
+    } else if (c.state === "walk") {
+      tx = c.tx; ty = c.ty; spd = cfg.speed;
+      if (Math.hypot(c.tx - c.x, c.ty - c.y) < 12 || c.timer <= 0) {
+        c.state = "idle"; c.timer = 1 + Math.random() * 3;
+      }
     } else {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.fillStyle = prof.color + a + ")";
-      ctx.fill();
+      if (c.timer <= 0) {
+        const ang = Math.random() * Math.PI * 2, rad = 60 + Math.random() * 210;
+        c.tx = Math.max(60, Math.min(WORLD_W - 60, c.homeX + Math.cos(ang) * rad));
+        c.ty = Math.max(60, Math.min(WORLD_H - 60, c.homeY + Math.sin(ang) * rad));
+        if (c.type === "fish") c.ty = Math.min(c.ty, shoreYAt(c.tx) - 70);
+        if (c.type === "gull") c.ty = Math.max(ZONE_TOP(3) + 60, Math.min(ZONE_TOP(3) + ZONE_H - 60, c.ty));
+        c.state = "walk"; c.timer = 14;
+      }
     }
+    if (tx !== null && spd > 0) {
+      const dx = tx - c.x, dy = ty - c.y, d = Math.hypot(dx, dy);
+      if (d > 2) {
+        const vx = dx / d * spd * dt, vy = dy / d * spd * dt;
+        c.x = Math.max(34, Math.min(WORLD_W - 34, c.x + vx));
+        c.y = Math.max(34, Math.min(WORLD_H - 34, c.y + vy));
+        c.dirX = dx / d; c.dirY = dy / d;
+        if (Math.abs(c.dirX) > .1) c.face = c.dirX < 0 ? -1 : 1;
+        c.moving = true;
+        c.phase += Math.hypot(vx, vy) * 0.09;
+      }
+    }
+  }
+}
+
+function initSkyLife() {
+  if (cloudShadows.length) return;
+  const rng = mulberry32(13579);
+  for (let i = 0; i < 8; i++) {
+    const zi = [0, 1, 3][i % 3];
+    cloudShadows.push({
+      x: rng() * WORLD_W, y: ZONE_TOP(zi) + 120 + rng() * (ZONE_H - 240),
+      rx: 170 + rng() * 190, ry: 62 + rng() * 46, vx: 20 + rng() * 16
+    });
+  }
+  for (let i = 0; i < 3; i++) {
+    const zi = [0, 1, 3][i];
+    skyBirds.push({
+      x: -300 - i * 500, y: ZONE_TOP(zi) + 180 + rng() * 260,
+      vx: 52 + rng() * 26, seed: rng() * 10, n: 5
+    });
+  }
+}
+function updateSkyLife(dt) {
+  initSkyLife();
+  for (const cs of cloudShadows) {
+    cs.x += cs.vx * dt;
+    if (cs.x - cs.rx > WORLD_W) cs.x = -cs.rx;
+  }
+  for (const f of skyBirds) {
+    f.x += f.vx * dt;
+    if (f.x > WORLD_W + 320) {
+      f.x = -320;
+      const zi = [0, 1, 3][(Math.random() * 3) | 0];
+      f.y = ZONE_TOP(zi) + 150 + Math.random() * 320;
+    }
+  }
+}
+
+/* Частицы мира: воздух по зонам + эффекты шагов/прибытия */
+function ambProfile(zi) {
+  return [
+    { color: "rgba(255,214,150,", vx: [55, 130], vy: [-14, 26], size: [1.6, 3.6], alpha: .5 },
+    { color: "rgba(255,255,255,", vx: [-24, 24], vy: [42, 105], size: [2, 4.4], alpha: .85 },
+    { color: "rgba(255,160,85,", vx: [-20, 20], vy: [-88, -30], size: [1.8, 4], alpha: .9 },
+    { color: "rgba(190,242,255,", vx: [-14, 14], vy: [-64, -24], size: [2.2, 5], alpha: .7 },
+    { color: "rgba(216,170,255,", vx: [-30, 30], vy: [-26, 26], size: [2, 5], alpha: .9 }
+  ][zi];
+}
+function spawnSparkleAt(x, y, colorPrefix) {
+  wfx.push({
+    type: "sparkle", x, y, vx: (Math.random() - .5) * 22, vy: -18 - Math.random() * 26,
+    life: 0, max: .55 + Math.random() * .4, size: 3 + Math.random() * 3.4, color: colorPrefix
+  });
+}
+function spawnStepFx(p) {
+  const x = p.wx, y = p.wy + 2;
+  if (p.charId === "fairy") { spawnSparkleAt(x, y - 6, "rgba(255,220,140,"); return; }
+  if (inWaterAt(x, y)) {
+    for (let i = 0; i < 5; i++) {
+      wfx.push({
+        type: "drop", x: x + (Math.random() - .5) * 22, y,
+        vx: (Math.random() - .5) * 70, vy: -40 - Math.random() * 60,
+        life: 0, max: .4 + Math.random() * .25, size: 1.8 + Math.random() * 1.8,
+        color: "rgba(190,240,255,"
+      });
+    }
+    wfx.push({ type: "ring", x, y: y + 2, vx: 0, vy: 0, life: 0, max: .5, size: 10, grow: 55, color: "rgba(200,245,255," });
+    return;
+  }
+  if (p.charId === "mermaid") return;
+  const big = p.charId === "ork";
+  wfx.push({
+    type: "dust", x: x + (Math.random() - .5) * 14, y,
+    vx: (Math.random() - .5) * 26, vy: -8 - Math.random() * 12,
+    life: 0, max: .5 + Math.random() * .2, size: big ? 8 : 5.5, grow: big ? 30 : 20,
+    color: "rgba(238,222,190,"
+  });
+}
+function spawnArrivalFx(pt, color) {
+  wfx.push({ type: "ring", x: pt.x, y: pt.y + 4, vx: 0, vy: 0, life: 0, max: .85, size: 16, grow: 95, color: "rgba(245,200,110," });
+  wfx.push({ type: "ring", x: pt.x, y: pt.y + 4, vx: 0, vy: 0, life: 0, max: 1.1, size: 8, grow: 80, color: "rgba(255,255,255," });
+  for (let i = 0; i < 16; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 50 + Math.random() * 110;
+    wfx.push({
+      type: "sparkle", x: pt.x, y: pt.y - 8,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 70,
+      life: 0, max: .6 + Math.random() * .6, size: 2.6 + Math.random() * 3.4,
+      color: "rgba(255,214,120,"
+    });
+  }
+}
+function updateParticles(dt, vr) {
+  // Частицы воздуха вокруг камеры — по зоне камеры
+  const zi = zoneIndexAtY(camFocus.y);
+  const prof = ambProfile(zi);
+  if (ambPartsW.length < 135 && Math.random() < .75) {
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    ambPartsW.push({
+      x: vr.l - 20 + Math.random() * (vr.w + 40),
+      y: vr.t - 20 + Math.random() * (vr.h + 40),
+      vx: rnd(prof.vx[0], prof.vx[1]), vy: rnd(prof.vy[0], prof.vy[1]),
+      size: rnd(prof.size[0], prof.size[1]),
+      life: 0, max: rnd(2.2, 5), seed: Math.random() * 10
+    });
+  }
+  for (let i = ambPartsW.length - 1; i >= 0; i--) {
+    const p = ambPartsW[i];
+    p.life += dt;
+    p.x += p.vx * dt + (zi === 4 ? Math.sin(worldT * 1.3 + p.seed) * 18 * dt : 0);
+    p.y += p.vy * dt;
+    if (p.life > p.max || p.x < vr.l - 90 || p.x > vr.l + vr.w + 90 || p.y < vr.t - 90 || p.y > vr.t + vr.h + 90) {
+      ambPartsW.splice(i, 1);
+    }
+  }
+  // Искры/дым у огня и дымоходов (только видимые объекты)
+  for (const pr of worldProps) {
+    if (pr.x < vr.l - 160 || pr.x > vr.l + vr.w + 160 || pr.y < vr.t - 160 || pr.y > vr.t + vr.h + 160) continue;
+    if (pr.type === "campfire" || pr.type === "brazier") {
+      if (Math.random() < dt * 9) {
+        wfx.push({
+          type: "sparkle", x: pr.x + (Math.random() - .5) * 14, y: pr.y - 22,
+          vx: (Math.random() - .5) * 12, vy: -36 - Math.random() * 30,
+          life: 0, max: .5 + Math.random() * .5, size: 1.8 + Math.random() * 2.4,
+          color: pr.type === "campfire" ? "rgba(255,180,90," : "rgba(255,150,90,"
+        });
+      }
+      if (Math.random() < dt * 3.2) {
+        wfx.push({
+          type: "dust", x: pr.x + (Math.random() - .5) * 10, y: pr.y - 34,
+          vx: 7 + Math.random() * 8, vy: -26 - Math.random() * 16,
+          life: 0, max: 1.4 + Math.random(), size: 6, grow: 16, color: "rgba(210,200,205,"
+        });
+      }
+    } else if (pr.type === "cabin") {
+      if (Math.random() < dt * 4) {
+        wfx.push({
+          type: "dust", x: pr.x + 30 * pr.scale, y: pr.y - 86 * pr.scale,
+          vx: 6 + Math.random() * 8, vy: -22 - Math.random() * 14,
+          life: 0, max: 1.6 + Math.random(), size: 5, grow: 15, color: "rgba(225,220,225,"
+        });
+      }
+    }
+  }
+  for (let i = wfx.length - 1; i >= 0; i--) {
+    const p = wfx[i];
+    p.life += dt;
+    if (p.type === "drop") p.vy += 520 * dt;
+    if (p.type === "sparkle") { p.vx *= (1 - dt * 1.6); p.vy += 60 * dt; }
+    p.x += (p.vx || 0) * dt;
+    p.y += (p.vy || 0) * dt;
+    if (p.life > p.max) wfx.splice(i, 1);
+  }
+}
+
+/* ================= ЖИВОЙ МИР: ОТРИСОВКА ЗЕМЛИ, ВОДЫ, КАМНЕЙ, ОБЪЕКТОВ ================= */
+
+const ZONE_GROUND = [
+  ["#e8c27c", "#c99e52"], // пустыня
+  ["#93a7ba", "#71835f"], // горы: снег сверху → трава снизу
+  ["#3d3542", "#221c2b"], // пещера
+  ["#e6c98f", "#d3ae72"], // море: песок (вода — поверх)
+  ["#341a5e", "#170a30"]  // бездна
+];
+function boundaryWave(x, zi) {
+  if (zi >= 4) return 0;
+  return Math.sin(x * 0.004 + zi * 2.17) * 36 + Math.sin(x * 0.012 + zi * 0.7) * 15;
+}
+function drawGround(ctx, vr) {
+  const L = vr.l - 80, R = vr.l + vr.w + 80;
+  ctx.fillStyle = "#12061f";
+  ctx.fillRect(L, vr.t - 40, vr.w + 160, vr.h + 80);
+  for (let zi = 4; zi >= 0; zi--) {
+    const top = ZONE_TOP(zi);
+    const bot = top + ZONE_H + 80;
+    const g = ctx.createLinearGradient(0, top, 0, top + ZONE_H);
+    g.addColorStop(0, ZONE_GROUND[zi][0]);
+    g.addColorStop(1, ZONE_GROUND[zi][1]);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(L, top + boundaryWave(L, zi));
+    for (let x = L; x <= R; x += 48) ctx.lineTo(x, top + boundaryWave(x, zi));
+    ctx.lineTo(R, bot);
+    ctx.lineTo(L, bot);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+function drawTuft(ctx, x, y, seed, color, dark) {
+  const sway = Math.sin(worldT * 2 + seed * 20) * 3;
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = "round";
+  for (let i = -1; i <= 1; i++) {
+    ctx.strokeStyle = i === 0 ? color : dark;
+    ctx.beginPath();
+    ctx.moveTo(x + i * 4, y);
+    ctx.quadraticCurveTo(x + i * 5 + sway * .4, y - 9, x + i * 7 + sway, y - 15 - (i === 0 ? 3 : 0));
+    ctx.stroke();
+  }
+}
+function drawGroundDetails(ctx, vr) {
+  const cell = 64;
+  const x0 = Math.floor(vr.l / cell), x1 = Math.floor((vr.l + vr.w) / cell);
+  const y0 = Math.floor(vr.t / cell), y1 = Math.floor((vr.t + vr.h) / cell);
+  for (let gy = y0; gy <= y1; gy++) {
+    for (let gx = x0; gx <= x1; gx++) {
+      const h = hash2(gx, gy);
+      const x = gx * cell + h * 60, y = gy * cell + ((h * 7919) % 1) * 60;
+      const zi = zoneIndexAtY(y);
+      if (zi === 0) { // пустыня
+        if (h < .22) {
+          ctx.strokeStyle = "rgba(122,84,32,.28)";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(x, y, 14 + h * 40, Math.PI * .15, Math.PI * .75);
+          ctx.stroke();
+        } else if (h < .30) drawTuft(ctx, x, y, h, "#b39844", "#8a732e");
+        else if (h < .36) {
+          ctx.fillStyle = "rgba(120,90,50,.5)";
+          ctx.beginPath(); ctx.ellipse(x, y, 5, 3.4, h * 3, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (zi === 1) { // горы
+        const inSnow = y < ZONE_TOP(1) + ZONE_H * .26;
+        if (inSnow && h < .20) {
+          ctx.fillStyle = "rgba(252,254,255,.75)";
+          ctx.beginPath(); ctx.ellipse(x, y, 20 + h * 60, 8 + h * 18, 0, 0, Math.PI * 2); ctx.fill();
+        } else if (h < .20) drawTuft(ctx, x, y, h, "#5d8a46", "#446b31");
+        else if (h < .25) {
+          ctx.fillStyle = h < .225 ? "#ff9ecb" : "#ffffff";
+          ctx.beginPath(); ctx.arc(x, y - 3, 3.2, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#4d7a38"; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 3); ctx.stroke();
+        } else if (h < .32) {
+          ctx.fillStyle = "rgba(70,76,88,.55)";
+          ctx.beginPath(); ctx.ellipse(x, y, 6, 4, h * 3, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (zi === 2) { // пещера
+        if (h < .12) {
+          const pulse = .45 + Math.sin(worldT * 2 + h * 40) * .25;
+          ctx.strokeStyle = `rgba(255,120,45,${pulse})`;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(x - 18, y);
+          ctx.lineTo(x - 6, y + 5); ctx.lineTo(x + 3, y - 3); ctx.lineTo(x + 16, y + 4);
+          ctx.stroke();
+        } else if (h < .20) {
+          ctx.fillStyle = "rgba(150,140,160,.35)";
+          ctx.beginPath(); ctx.ellipse(x, y, 6, 4, 0, 0, Math.PI * 2); ctx.fill();
+        } else if (h < .25) {
+          ctx.fillStyle = "rgba(20,16,30,.5)";
+          ctx.beginPath(); ctx.ellipse(x, y, 13, 6, 0, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (zi === 3) { // море: пляж и дно
+        if (h < .07) {
+          if (h < .035) { // ракушка
+            ctx.fillStyle = "#ffd9ec";
+            ctx.beginPath(); ctx.arc(x, y, 5, Math.PI, 0); ctx.fill();
+            ctx.strokeStyle = "rgba(190,110,160,.7)"; ctx.lineWidth = 1.2;
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 3, y - 4); ctx.moveTo(x, y); ctx.lineTo(x, y - 5); ctx.moveTo(x, y); ctx.lineTo(x + 3, y - 4); ctx.stroke();
+          } else { // морская звезда
+            ctx.fillStyle = "#ffb35c";
+            ctx.beginPath();
+            for (let k = 0; k < 5; k++) {
+              const a = k / 5 * Math.PI * 2 + h * 7;
+              ctx.lineTo(x + Math.cos(a) * 8, y + Math.sin(a) * 8);
+              const a2 = a + Math.PI / 5;
+              ctx.lineTo(x + Math.cos(a2) * 3.4, y + Math.sin(a2) * 3.4);
+            }
+            ctx.closePath(); ctx.fill();
+          }
+        } else if (h < .13 && y > shoreYAt(x) + 26) {
+          ctx.fillStyle = "rgba(160,140,100,.45)";
+          ctx.beginPath(); ctx.ellipse(x, y, 7, 4.4, h * 9, 0, Math.PI * 2); ctx.fill();
+        }
+      } else { // бездна
+        if (h < .10) {
+          const pulse = .5 + Math.sin(worldT * 1.7 + h * 50) * .35;
+          ctx.strokeStyle = `rgba(190,130,255,${pulse})`;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(x - 16, y);
+          ctx.lineTo(x - 5, y + 6); ctx.lineTo(x + 4, y - 4); ctx.lineTo(x + 15, y + 5);
+          ctx.stroke();
+        } else if (h < .16) {
+          ctx.fillStyle = "rgba(230,210,255,.8)";
+          ctx.beginPath(); ctx.arc(x, y, 1.8, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+  }
+}
+function drawCloudShadows(ctx, vr) {
+  for (const cs of cloudShadows) {
+    if (cs.x + cs.rx < vr.l || cs.x - cs.rx > vr.l + vr.w || cs.y < vr.t - 120 || cs.y > vr.t + vr.h + 120) continue;
+    const g = ctx.createRadialGradient(cs.x, cs.y, 10, cs.x, cs.y, cs.rx);
+    g.addColorStop(0, "rgba(20,16,40,.16)");
+    g.addColorStop(1, "rgba(20,16,40,0)");
+    ctx.fillStyle = g;
+    ctx.save();
+    ctx.translate(cs.x, cs.y); ctx.scale(1, cs.ry / cs.rx); ctx.translate(-cs.x, -cs.y);
+    ctx.beginPath(); ctx.arc(cs.x, cs.y, cs.rx, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+function drawWaterSurface(ctx, vr, t) {
+  const top = ZONE_TOP(3) - 30, L = vr.l - 60, R = vr.l + vr.w + 60;
+  if (vr.t > shoreYAt(Math.max(L, Math.min(R, vr.l + vr.w / 2))) + 80 || vr.t + vr.h < top) return;
+  const g = ctx.createLinearGradient(0, top, 0, top + ZONE_H * .72);
+  g.addColorStop(0, "rgba(22,110,165,.34)");
+  g.addColorStop(1, "rgba(30,140,185,.22)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(L, top);
+  ctx.lineTo(R, top);
+  for (let x = R; x >= L; x -= 36) ctx.lineTo(x, shoreYAt(x) + Math.sin(x * .02 + t * 1.5) * 3);
+  ctx.closePath();
+  ctx.fill();
+  // Бегущие волны
+  ctx.lineWidth = 2.6;
+  for (let row = 0; row < 9; row++) {
+    const yBase = top + 50 + row * 62;
+    if (yBase > vr.t + vr.h + 30) break;
+    for (let x = L + ((row * 47) % 90); x < R; x += 92) {
+      const h = hash2(x, row * 13);
+      const y = yBase + Math.sin(x * .05 + t * 2 + row) * 3;
+      if (y > shoreYAt(x) - 14) continue;
+      ctx.strokeStyle = `rgba(220,250,255,${.16 + h * .14})`;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + 14, y - 7 - Math.sin(t * 2.4 + x * .04) * 2, x + 28, y);
+      ctx.stroke();
+    }
+  }
+  // Пена у берега
+  ctx.strokeStyle = `rgba(255,255,255,${.55 + Math.sin(t * 1.8) * .2})`;
+  ctx.lineWidth = 4;
+  ctx.setLineDash([16, 12]);
+  ctx.lineDashOffset = -t * 26;
+  ctx.beginPath();
+  for (let x = L; x <= R; x += 36) {
+    const y = shoreYAt(x) + Math.sin(x * .02 + t * 1.5) * 3;
+    if (x === L) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+const STONE_COLORS = [
+  ["#ffedb0", "#e0aa4e"], ["#eef3ff", "#93a7c9"], ["#ffd7e6", "#d96a94"],
+  ["#d8fbff", "#57c3d9"], ["#eed9ff", "#a97ae0"]
+];
+function drawStone(ctx, i, x, y, t) {
+  const pos = i + 1;
+  const kind = cellKind(pos);
+  const zi = Math.floor(i / 30);
+  const isTarget = pendingQuest && pendingQuest.pos === pos;
+  // Луч назначения
+  if (isTarget) {
+    const lg = ctx.createLinearGradient(0, y - 320, 0, y);
+    lg.addColorStop(0, "rgba(255,210,90,0)");
+    lg.addColorStop(1, "rgba(255,210,90,.34)");
+    ctx.fillStyle = lg;
+    ctx.fillRect(x - 27, y - 320, 54, 320);
+    const ph = (t * .85 + i * .13) % 1;
+    ctx.strokeStyle = `rgba(245,200,110,${1 - ph})`;
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.ellipse(x, y + 4, 26 + ph * 64, 10 + ph * 24, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+  // Тень и камень
+  ctx.fillStyle = "rgba(15,8,4,.35)";
+  ctx.beginPath(); ctx.ellipse(x + 3, y + 12, 34, 12, 0, 0, Math.PI * 2); ctx.fill();
+  const g = ctx.createLinearGradient(0, y - 22, 0, y + 16);
+  g.addColorStop(0, STONE_COLORS[zi][0]);
+  g.addColorStop(1, STONE_COLORS[zi][1]);
+  ctx.fillStyle = g;
+  rrPath(ctx, x - 29, y - 21, 58, 38, 12);
+  ctx.fill();
+  ctx.strokeStyle = kind === "choice" ? "#0c0c12" : "rgba(45,25,0,.6)";
+  ctx.lineWidth = kind === "choice" ? 4.5 : 3;
+  ctx.stroke();
+  // Цветовое кольцо вида клетки
+  if (kind === "task" || kind === "trap" || kind === "finish" || kind === "choice") {
+    ctx.lineWidth = 4;
+    if (kind === "task") {
+      ctx.strokeStyle = `rgba(224,60,60,${.75 + Math.sin(t * 3 + i) * .25})`;
+      rrPath(ctx, x - 34, y - 26, 68, 48, 15); ctx.stroke();
+    } else if (kind === "choice") {
+      ctx.strokeStyle = "#14141c";
+      rrPath(ctx, x - 34, y - 26, 68, 48, 15); ctx.stroke();
+    } else if (kind === "trap") {
+      ctx.strokeStyle = "#2ea043";
+      ctx.setLineDash([9, 6]);
+      ctx.lineDashOffset = -t * 22;
+      rrPath(ctx, x - 34, y - 26, 68, 48, 15); ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.strokeStyle = "#f5c86e";
+      rrPath(ctx, x - 34, y - 26, 68, 48, 15); ctx.stroke();
+    }
+  }
+  // Номер
+  ctx.font = "800 22px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  if (kind === "choice") {
+    ctx.fillStyle = "#f4f4f8";
+    ctx.fillText(String(pos), x, y - 1);
+  } else {
+    ctx.fillStyle = "#3a2000";
+    ctx.fillText(String(pos), x, y - 1);
+  }
+  // Иконка вида
+  const icon = kind === "task" ? "⭐" : kind === "choice" ? "🎭" : kind === "trap" ? "🪤" : kind === "finish" ? "🏆" : "";
+  if (icon) {
+    ctx.font = "19px system-ui, sans-serif";
+    ctx.fillText(icon, x + 24, y - 26);
+  }
+  // Стрелка назначения
+  if (isTarget) {
+    const ay = y - 92 + Math.sin(t * 4.5) * 7;
+    ctx.fillStyle = "#f5c86e";
+    ctx.strokeStyle = "rgba(90,50,0,.8)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 13, ay); ctx.lineTo(x + 13, ay); ctx.lineTo(x, ay + 17);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+}
+
+/* ---- Отрисовка объектов мира ---- */
+function flamePath(ctx, x, y, w, h, lean) {
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2, y);
+  ctx.quadraticCurveTo(x - w * .42, y - h * .55, x + lean, y - h);
+  ctx.quadraticCurveTo(x + w * .42, y - h * .5, x + w / 2, y);
+  ctx.closePath();
+}
+function polyPts(ctx, seed, n, r, squashY) {
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2 - Math.PI / 2;
+    const rr = r * (.68 + hash2(seed * 100 + i, i * 7) * .48);
+    const px = Math.cos(a) * rr, py = Math.sin(a) * rr * (squashY || 1);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+function drawProp(ctx, pr, t) {
+  const seed = pr.seed * 100;
+  ctx.save();
+  ctx.translate(pr.x, pr.y);
+  ctx.scale(pr.scale * (pr.seed > .5 ? -1 : 1), pr.scale);
+  if (pr.seed > .5) ctx.translate(pr.x * 0, 0); // зеркалирование уже применено масштабом
+  const sway = Math.sin(t * 1.25 + pr.phase) * 3;
+  switch (pr.type) {
+    case "tree": {
+      ctx.fillStyle = "rgba(15,8,4,.3)";
+      ctx.beginPath(); ctx.ellipse(0, 3, 26, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#6b4423";
+      ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-3, -40); ctx.lineTo(3, -40); ctx.lineTo(6, 0); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#6b4423"; ctx.lineWidth = 4; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(0, -30); ctx.lineTo(-14, -46); ctx.moveTo(0, -34); ctx.lineTo(13, -48); ctx.stroke();
+      ctx.save(); ctx.translate(sway, -52);
+      const greens = ["#2f7a3d", "#3f9148", "#357f42"];
+      [[-21, -4, 17], [0, -17, 23], [21, -4, 17], [-9, 6, 15], [11, 6, 15]].forEach(([cx, cy, r], k) => {
+        ctx.fillStyle = greens[k % 3];
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.fillStyle = "rgba(255,255,255,.18)";
+      ctx.beginPath(); ctx.arc(-6, -22, 11, 0, Math.PI * 2); ctx.fill();
+      if (pr.seed > .55) {
+        ctx.fillStyle = "#e05252";
+        [[-16, -8], [8, -18], [18, 2], [-4, -2]].forEach(([ax, ay]) => { ctx.beginPath(); ctx.arc(ax, ay, 3.2, 0, Math.PI * 2); ctx.fill(); });
+      }
+      ctx.restore();
+      break;
+    }
+    case "pine": {
+      ctx.fillStyle = "rgba(15,8,4,.3)";
+      ctx.beginPath(); ctx.ellipse(0, 3, 22, 7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#5a3a1c";
+      ctx.fillRect(-4, -16, 8, 16);
+      ctx.save(); ctx.translate(sway * .5, 0);
+      const layers = [[30, -14, -46], [23, -38, -66], [15, -58, -82]];
+      layers.forEach(([hw, y0, y1], k) => {
+        ctx.fillStyle = k % 2 ? "#2c5f36" : "#35703f";
+        ctx.beginPath();
+        ctx.moveTo(-hw, y0); ctx.lineTo(hw, y0); ctx.lineTo(sway * (k + 1) * .7, y1);
+        ctx.closePath(); ctx.fill();
+      });
+      if (pr.seed > .35) {
+        ctx.fillStyle = "rgba(252,254,255,.9)";
+        ctx.beginPath();
+        ctx.moveTo(-8, -72); ctx.lineTo(8, -72); ctx.lineTo(sway * 2, -82);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+      break;
+    }
+    case "palm": {
+      ctx.fillStyle = "rgba(15,8,4,.3)";
+      ctx.beginPath(); ctx.ellipse(4, 3, 24, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#8a6a3d"; ctx.lineWidth = 9;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(10, -42, 18, -74); ctx.stroke();
+      ctx.strokeStyle = "rgba(90,60,25,.55)"; ctx.lineWidth = 2.4;
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath(); ctx.moveTo(2 + i * 2, -14 - i * 17); ctx.lineTo(9 + i * 2, -12 - i * 17); ctx.stroke();
+      }
+      ctx.save(); ctx.translate(18, -74); ctx.rotate(Math.sin(t * 1.4 + pr.phase) * .07);
+      ctx.strokeStyle = "#3f9148"; ctx.lineWidth = 5;
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI * .95 + i * (Math.PI * .9 / 5);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(Math.cos(a) * 26, Math.sin(a) * 20 - 8, Math.cos(a) * 40, Math.sin(a) * 26 + 13);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#7a4a21";
+      ctx.beginPath(); ctx.arc(-4, 4, 4.4, 0, Math.PI * 2); ctx.arc(5, 5, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      break;
+    }
+    case "bush": {
+      ctx.fillStyle = "rgba(15,8,4,.28)";
+      ctx.beginPath(); ctx.ellipse(0, 3, 20, 7, 0, 0, Math.PI * 2); ctx.fill();
+      const greens = ["#3d8a46", "#2f7a3d", "#4da357"];
+      [[-13, -8, 11], [0, -15, 14], [13, -8, 11]].forEach(([cx, cy, r], k) => {
+        ctx.fillStyle = greens[k % 3];
+        ctx.beginPath(); ctx.arc(cx + sway * .3, cy, r, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.fillStyle = "#ff9ecb";
+      [[-8, -14], [7, -18], [13, -6]].forEach(([fx, fy]) => { ctx.beginPath(); ctx.arc(fx, fy, 2.8, 0, Math.PI * 2); ctx.fill(); });
+      break;
+    }
+    case "cactus": {
+      ctx.fillStyle = "rgba(15,8,4,.28)";
+      ctx.beginPath(); ctx.ellipse(0, 3, 16, 6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#3e8e4f"; ctx.lineCap = "round"; ctx.lineWidth = 15;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -50); ctx.stroke();
+      ctx.lineWidth = 11;
+      ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(-16, -26); ctx.lineTo(-16, -40); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(15, -34); ctx.lineTo(15, -46); ctx.stroke();
+      ctx.strokeStyle = "rgba(20,80,35,.55)"; ctx.lineWidth = 2;
+      [-4, 0, 4].forEach(off => { ctx.beginPath(); ctx.moveTo(off, -4); ctx.lineTo(off, -46); ctx.stroke(); });
+      if (pr.seed > .4) {
+        ctx.fillStyle = "#ff7ba9";
+        ctx.beginPath(); ctx.arc(0, -53, 4.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#ffd35c";
+        ctx.beginPath(); ctx.arc(0, -53, 2, 0, Math.PI * 2); ctx.fill();
+      }
+      break;
+    }
+    case "rock": {
+      ctx.fillStyle = "rgba(15,8,4,.32)";
+      ctx.beginPath(); ctx.ellipse(0, 4, 26, 8, 0, 0, Math.PI * 2); ctx.fill();
+      const dark = pr.zone === 2 || pr.zone === 4;
+      const g = ctx.createLinearGradient(0, -26, 0, 4);
+      g.addColorStop(0, dark ? "#7b6f96" : "#a7b0ba");
+      g.addColorStop(1, dark ? "#4a3f63" : "#6e7680");
+      ctx.fillStyle = g;
+      ctx.save(); ctx.translate(0, -7);
+      polyPts(ctx, seed, 7, 24, .72); ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = "rgba(20,16,30,.35)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(-15, -8); ctx.lineTo(-4, -18); ctx.lineTo(8, -12); ctx.stroke();
+      if (pr.zone === 1 && pr.seed > .4) {
+        ctx.fillStyle = "rgba(252,254,255,.92)";
+        ctx.beginPath(); ctx.ellipse(-2, -16, 13, 5.4, -.15, 0, Math.PI * 2); ctx.fill();
+      }
+      break;
+    }
+    case "deadBush": {
+      ctx.strokeStyle = "#7a5c2e"; ctx.lineWidth = 3; ctx.lineCap = "round";
+      for (let i = 0; i < 7; i++) {
+        const a = -Math.PI * .85 + i * (Math.PI * .7 / 6) + Math.sin(seed + i) * .12;
+        const len = 20 + hash2(seed, i) * 14;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * len * .6, Math.sin(a) * len * .6);
+        ctx.lineTo(Math.cos(a) * len + sway * .4, Math.sin(a) * len);
+        ctx.stroke();
+      }
+      break;
+    }
+    case "bones": {
+      ctx.fillStyle = "rgba(15,8,4,.25)";
+      ctx.beginPath(); ctx.ellipse(0, 3, 24, 7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#ece2cc"; ctx.lineWidth = 4.4; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(-22, -6); ctx.lineTo(16, -10); ctx.stroke();
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.arc(-14 + i * 9, -8, 11, Math.PI * .1, Math.PI * .95);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#ece2cc";
+      ctx.beginPath(); ctx.ellipse(22, -8, 7, 5.4, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#4a3a20";
+      ctx.beginPath(); ctx.arc(24, -9, 1.8, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
+    case "stalagmite": {
+      ctx.fillStyle = "rgba(8,5,14,.4)";
+      ctx.beginPath(); ctx.ellipse(0, 4, 24, 7, 0, 0, Math.PI * 2); ctx.fill();
+      const g = ctx.createLinearGradient(-14, 0, 14, 0);
+      g.addColorStop(0, "#5b4f74"); g.addColorStop(.5, "#8d7fa8"); g.addColorStop(1, "#463c5c");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(-15, 2); ctx.lineTo(-4, -52); ctx.lineTo(7, 2); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#6a5c88";
+      ctx.beginPath(); ctx.moveTo(5, 2); ctx.lineTo(13, -30); ctx.lineTo(20, 2); ctx.closePath(); ctx.fill();
+      break;
+    }
+    case "crystal": {
+      ctx.fillStyle = "rgba(8,5,14,.35)";
+      ctx.beginPath(); ctx.ellipse(0, 4, 20, 6, 0, 0, Math.PI * 2); ctx.fill();
+      const cols = pr.seed > .5 ? ["#8fe8ff", "#4fc3e8", "#c8f4ff"] : ["#ffb3e2", "#ff7ac8", "#ffd7f2"];
+      const pulse = .72 + Math.sin(t * 2.2 + pr.phase) * .22;
+      [[-13, -26, -6], [0, -42, 0], [12, -30, 6]].forEach(([bx, tipY, lean], k) => {
+        ctx.fillStyle = cols[k % 3];
+        ctx.globalAlpha = pulse;
+        ctx.beginPath();
+        ctx.moveTo(bx - 8, 2); ctx.lineTo(bx + lean, tipY); ctx.lineTo(bx + 8, 2);
+        ctx.closePath(); ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = "rgba(255,255,255,.65)"; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(bx, 0); ctx.lineTo(bx + lean, tipY + 4); ctx.stroke();
+      });
+      break;
+    }
+    case "brazier": {
+      ctx.fillStyle = "rgba(8,5,14,.4)";
+      ctx.beginPath(); ctx.ellipse(0, 4, 17, 6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#2e2438"; ctx.lineWidth = 4; ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-11, 2); ctx.lineTo(-6, -14); ctx.moveTo(11, 2); ctx.lineTo(6, -14); ctx.moveTo(0, 2); ctx.lineTo(0, -14);
+      ctx.stroke();
+      ctx.fillStyle = "#3a2f47";
+      ctx.beginPath(); ctx.moveTo(-16, -14); ctx.lineTo(16, -14); ctx.lineTo(11, -22); ctx.lineTo(-11, -22); ctx.closePath(); ctx.fill();
+      const fl = 1 + Math.sin(t * 13 + pr.phase) * .18 + Math.sin(t * 29 + pr.phase * 2) * .08;
+      ctx.globalAlpha = .9;
+      ctx.fillStyle = "#ff7a26";
+      flamePath(ctx, 0, -20, 15, 24 * fl, Math.sin(t * 7 + pr.phase) * 2); ctx.fill();
+      ctx.fillStyle = "#ffc93c";
+      flamePath(ctx, 0, -20, 8, 15 * fl, Math.sin(t * 9 + pr.phase) * 1.6); ctx.fill();
+      ctx.globalAlpha = 1;
+      break;
+    }
+    case "campfire": {
+      ctx.fillStyle = "rgba(15,8,4,.4)";
+      ctx.beginPath(); ctx.ellipse(0, 6, 32, 10, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#8d939c";
+      for (let i = 0; i < 8; i++) {
+        const a = i / 8 * Math.PI * 2;
+        ctx.beginPath(); ctx.ellipse(Math.cos(a) * 24, 3 + Math.sin(a) * 8, 6.4, 4.6, a, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.strokeStyle = "#5a3a1c"; ctx.lineWidth = 7; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(-16, 3); ctx.lineTo(14, -4); ctx.moveTo(-13, -4); ctx.lineTo(15, 3); ctx.stroke();
+      const fl = 1 + Math.sin(t * 11 + pr.phase) * .16 + Math.sin(t * 23) * .07;
+      ctx.globalAlpha = .92;
+      ctx.fillStyle = "#ff6a1a";
+      flamePath(ctx, 0, -2, 26, 38 * fl, Math.sin(t * 6) * 3); ctx.fill();
+      ctx.fillStyle = "#ff9e2c";
+      flamePath(ctx, -2, -2, 17, 28 * fl, Math.sin(t * 8 + 1) * 2.4); ctx.fill();
+      ctx.fillStyle = "#ffd93c";
+      flamePath(ctx, 1, -2, 9, 17 * fl, Math.sin(t * 10 + 2) * 1.6); ctx.fill();
+      ctx.globalAlpha = 1;
+      break;
+    }
+    case "coral": {
+      const cols = ["#ff8fab", "#ff7a59", "#ffb35c"];
+      ctx.strokeStyle = cols[(seed * 10 | 0) % 3]; ctx.lineCap = "round";
+      const branches = [[0, 0, -4, -26], [-4, -14, -16, -26], [-2, -20, 6, -34], [2, -12, 15, -22], [0, -24, -8, -36]];
+      ctx.lineWidth = 6;
+      branches.forEach(([x1, y1, x2, y2]) => {
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(x1 + sway * .3, (y1 + y2) / 2, x2 + sway * .6, y2); ctx.stroke();
+      });
+      ctx.fillStyle = "#ffe3ee";
+      branches.forEach(([, , x2, y2]) => { ctx.beginPath(); ctx.arc(x2 + sway * .6, y2, 3, 0, Math.PI * 2); ctx.fill(); });
+      break;
+    }
+    case "floatRock": {
+      const bob = -30 + Math.sin(t * 1.25 + pr.phase) * 7;
+      ctx.fillStyle = "rgba(20,8,40,.4)";
+      ctx.beginPath(); ctx.ellipse(0, 6, 24, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.translate(0, bob);
+      const g = ctx.createLinearGradient(0, -24, 0, 22);
+      g.addColorStop(0, "#8d7ab8"); g.addColorStop(1, "#4a3670");
+      ctx.fillStyle = g;
+      polyPts(ctx, seed, 7, 23, .8); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-8, 10); ctx.lineTo(0, 30); ctx.lineTo(9, 9); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#c9a7ff";
+      ctx.globalAlpha = .65 + Math.sin(t * 2 + pr.phase) * .3;
+      ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(6, -22); ctx.lineTo(0, -12); ctx.lineTo(-6, -22); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.restore();
+      break;
+    }
+    case "runestone": {
+      ctx.fillStyle = "rgba(20,8,40,.4)";
+      ctx.beginPath(); ctx.ellipse(0, 4, 20, 7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.rotate(Math.sin(seed) * .06);
+      const g = ctx.createLinearGradient(0, -66, 0, 2);
+      g.addColorStop(0, "#6f5fa0"); g.addColorStop(1, "#43335f");
+      ctx.fillStyle = g;
+      rrPath(ctx, -13, -66, 26, 68, 8); ctx.fill();
+      const pulse = .6 + Math.sin(t * 2 + pr.phase) * .35;
+      ctx.strokeStyle = `rgba(215,170,255,${pulse})`;
+      ctx.lineWidth = 3.4; ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, -56); ctx.lineTo(0, -20);
+      ctx.moveTo(0, -48); ctx.lineTo(9, -40); ctx.moveTo(0, -48); ctx.lineTo(-9, -40);
+      ctx.moveTo(0, -34); ctx.lineTo(8, -27);
+      ctx.stroke();
+      ctx.restore();
+      break;
+    }
+    case "obelisk": {
+      ctx.fillStyle = "rgba(20,8,40,.4)";
+      ctx.beginPath(); ctx.ellipse(0, 4, 22, 7, 0, 0, Math.PI * 2); ctx.fill();
+      const g = ctx.createLinearGradient(0, -84, 0, 2);
+      g.addColorStop(0, "#5e4690"); g.addColorStop(1, "#2c1c4c");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(-14, 2); ctx.lineTo(-8, -70); ctx.lineTo(8, -70); ctx.lineTo(14, 2); ctx.closePath(); ctx.fill();
+      const bob = Math.sin(t * 1.8 + pr.phase) * 5;
+      ctx.fillStyle = "rgba(201,167,255,.9)";
+      ctx.save(); ctx.translate(0, -84 + bob); ctx.rotate(t * .9 + pr.phase);
+      ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(8, 0); ctx.lineTo(0, 13); ctx.lineTo(-8, 0); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      break;
+    }
+    case "tent": {
+      ctx.fillStyle = "rgba(15,8,4,.32)";
+      ctx.beginPath(); ctx.ellipse(0, 5, 44, 11, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#d9a05b";
+      ctx.beginPath(); ctx.moveTo(-44, 2); ctx.lineTo(0, -58); ctx.lineTo(44, 2); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(140,90,35,.6)"; ctx.lineWidth = 2.4;
+      [-22, 0, 22].forEach(off => { ctx.beginPath(); ctx.moveTo(off * .9, -14); ctx.lineTo(off * 1.55, 2); ctx.stroke(); });
+      ctx.fillStyle = "#3a2410";
+      ctx.beginPath(); ctx.moveTo(-13, 2); ctx.lineTo(0, -26); ctx.lineTo(13, 2); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#5a3a1c"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(0, -58); ctx.lineTo(0, -72); ctx.stroke();
+      ctx.fillStyle = "#e05252";
+      ctx.beginPath();
+      ctx.moveTo(0, -72); ctx.lineTo(15 + Math.sin(t * 6 + pr.phase) * 2, -67); ctx.lineTo(0, -62);
+      ctx.closePath(); ctx.fill();
+      break;
+    }
+    case "cabin": {
+      ctx.fillStyle = "rgba(10,18,10,.35)";
+      ctx.beginPath(); ctx.ellipse(0, 5, 52, 12, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#8a5f36";
+      rrPath(ctx, -46, -50, 92, 52, 5); ctx.fill();
+      ctx.strokeStyle = "rgba(70,40,15,.55)"; ctx.lineWidth = 2.4;
+      for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(-46, -50 + i * 13); ctx.lineTo(46, -50 + i * 13); ctx.stroke(); }
+      ctx.fillStyle = "#4a3a30";
+      ctx.beginPath(); ctx.moveTo(-56, -48); ctx.lineTo(0, -82); ctx.lineTo(56, -48); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "rgba(252,254,255,.92)";
+      ctx.beginPath(); ctx.moveTo(-40, -64); ctx.lineTo(0, -82); ctx.lineTo(40, -64); ctx.lineTo(30, -60); ctx.lineTo(0, -72); ctx.lineTo(-30, -60); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#5a3a1c";
+      rrPath(ctx, -10, -36, 20, 38, 4); ctx.fill();
+      ctx.fillStyle = "#ffca66";
+      ctx.globalAlpha = .8 + Math.sin(t * 9 + pr.phase) * .12;
+      rrPath(ctx, 20, -38, 16, 16, 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = "#5a3a1c"; ctx.lineWidth = 2.4;
+      ctx.strokeRect(20, -38, 16, 16);
+      ctx.fillStyle = "#7a7f88";
+      ctx.fillRect(24, -84, 12, 22);
+      break;
+    }
+    case "hut": {
+      ctx.fillStyle = "rgba(15,10,4,.32)";
+      ctx.beginPath(); ctx.ellipse(0, 5, 48, 11, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#c9a06a";
+      rrPath(ctx, -42, -42, 84, 44, 6); ctx.fill();
+      ctx.fillStyle = "#8a6b35";
+      ctx.beginPath(); ctx.moveTo(-54, -40); ctx.lineTo(0, -78); ctx.lineTo(54, -40); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(90,65,25,.6)"; ctx.lineWidth = 2.2;
+      for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(i * 11, -46); ctx.lineTo(i * 15, -68 + Math.abs(i) * 3); ctx.stroke(); }
+      ctx.fillStyle = "#4a2f14";
+      ctx.beginPath(); ctx.moveTo(-11, 2); ctx.lineTo(-11, -22); ctx.quadraticCurveTo(0, -32, 11, -22); ctx.lineTo(11, 2); ctx.closePath(); ctx.fill();
+      break;
+    }
+    case "portal": {
+      const pulse = .75 + Math.sin(t * 2.4) * .2;
+      ctx.fillStyle = "rgba(20,8,40,.45)";
+      ctx.beginPath(); ctx.ellipse(0, 6, 58, 14, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#4a3670";
+      ctx.save(); ctx.translate(-68, -6); polyPts(ctx, seed + 5, 6, 22, .9); ctx.fill(); ctx.restore();
+      ctx.save(); ctx.translate(68, -4); polyPts(ctx, seed + 9, 6, 20, .9); ctx.fill(); ctx.restore();
+      ctx.strokeStyle = `rgba(169,122,224,${pulse})`;
+      ctx.lineWidth = 11;
+      ctx.beginPath(); ctx.ellipse(0, -72, 52, 64, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.save();
+      ctx.translate(0, -72);
+      ctx.beginPath(); ctx.ellipse(0, 0, 46, 57, 0, 0, Math.PI * 2); ctx.clip();
+      const pg = ctx.createRadialGradient(0, 0, 4, 0, 0, 60);
+      pg.addColorStop(0, "rgba(240,220,255,.95)");
+      pg.addColorStop(.55, "rgba(170,110,255,.75)");
+      pg.addColorStop(1, "rgba(70,30,140,.25)");
+      ctx.fillStyle = pg;
+      ctx.beginPath(); ctx.ellipse(0, 0, 46, 57, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.rotate(t * .85);
+      ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 5;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath(); ctx.arc(0, 0, 16 + i * 13, i * 2.1, i * 2.1 + 2.1); ctx.stroke();
+      }
+      ctx.restore();
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+/* ---- Отрисовка живых существ ---- */
+function creatureShadow(ctx, rx) {
+  ctx.fillStyle = "rgba(12,8,20,.3)";
+  ctx.beginPath(); ctx.ellipse(0, 3, rx, rx * .34, 0, 0, Math.PI * 2); ctx.fill();
+}
+function legLine(ctx, x1, y1, x2, y2, w, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+}
+function drawCreature(ctx, c, t) {
+  const ph = c.phase;
+  const mv = c.moving ? 1 : 0;
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  if (c.type === "fish") {
+    const cyc = ((t * .11 + c.seed) % 1 + 1) % 1;
+    const jump = cyc < .16;
+    const prog = jump ? cyc / .16 : 0;
+    ctx.strokeStyle = "rgba(230,250,255,.5)"; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.ellipse(0, 2, 18 + ((t * .6 + c.seed * 10) % 1) * 16, 5, 0, 0, Math.PI * 2); ctx.stroke();
+    if (jump) {
+      const jx = (prog - .5) * 130, jy = -Math.sin(prog * Math.PI) * 48;
+      ctx.translate(jx, jy);
+      ctx.rotate((prog - .5) * 2.1);
+      ctx.fillStyle = "#7fd4e8";
+      ctx.beginPath(); ctx.ellipse(0, 0, 19, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#bfeef8";
+      ctx.beginPath(); ctx.ellipse(3, -2, 12, 4.6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#5fb8d4";
+      ctx.beginPath(); ctx.moveTo(-17, 0); ctx.lineTo(-27, -8); ctx.lineTo(-26, 7); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#123";
+      ctx.beginPath(); ctx.arc(11, -2, 2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+  if (c.type !== "bat" && c.type !== "wisp") creatureShadow(ctx, c.type === "camel" || c.type === "deer" ? 26 : 17);
+  ctx.scale(c.face, 1);
+
+  if (c.type === "deer" || c.type === "goat") {
+    const isDeer = c.type === "deer";
+    const bodyC = isDeer ? "#b07a45" : "#ddd6c8";
+    const legC = isDeer ? "#8a5f36" : "#b8ae9c";
+    const sw = Math.sin(ph) * 9 * mv, sw2 = Math.sin(ph + Math.PI) * 9 * mv;
+    legLine(ctx, -11, -16, -11 + sw, 0, 4.6, legC);
+    legLine(ctx, 11, -16, 11 + sw2, 0, 4.6, legC);
+    ctx.fillStyle = bodyC;
+    ctx.beginPath(); ctx.ellipse(0, -22, isDeer ? 24 : 20, isDeer ? 12 : 10.4, 0, 0, Math.PI * 2); ctx.fill();
+    if (!isDeer) {
+      ctx.fillStyle = "#8f8674";
+      ctx.beginPath(); ctx.ellipse(-2, -24, 9, 6, .4, 0, Math.PI * 2); ctx.fill();
+    }
+    const graze = c.moving ? 0 : (0.5 + 0.5 * Math.sin(t * .7 + c.seed * 20));
+    const hx = 24 + graze * 4, hy = -38 + graze * 17;
+    ctx.strokeStyle = bodyC; ctx.lineWidth = 7; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(16, -26); ctx.lineTo(hx - 4, hy + 6); ctx.stroke();
+    ctx.fillStyle = bodyC;
+    ctx.beginPath(); ctx.ellipse(hx + 3, hy + 2, 7.6, 5, .5 + graze * .7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#2a1c10";
+    ctx.beginPath(); ctx.arc(hx + 7, hy + 1, 1.5, 0, Math.PI * 2); ctx.fill(); // глаз
+    if (isDeer) {
+      ctx.fillStyle = "#c69a68";
+      ctx.beginPath(); ctx.moveTo(hx - 2, hy - 3); ctx.lineTo(hx - 7, hy - 12); ctx.lineTo(hx + 1, hy - 8); ctx.closePath(); ctx.fill();
+      if (c.seed > .42) { // рога
+        ctx.strokeStyle = "#8a6a44"; ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy - 5); ctx.lineTo(hx - 3, hy - 16); ctx.lineTo(hx - 8, hy - 20);
+        ctx.moveTo(hx - 3, hy - 16); ctx.lineTo(hx + 3, hy - 19);
+        ctx.moveTo(hx + 2, hy - 5); ctx.lineTo(hx + 4, hy - 15); ctx.lineTo(hx + 9, hy - 18);
+        ctx.stroke();
+      }
+    } else {
+      ctx.strokeStyle = "#a89880"; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.arc(hx - 1, hy - 4, 6, Math.PI * .9, Math.PI * 1.9); ctx.stroke();
+      ctx.fillStyle = "#cbb99e";
+      ctx.beginPath(); ctx.moveTo(hx + 6, hy + 5); ctx.lineTo(hx + 9, hy + 12); ctx.lineTo(hx + 4, hy + 12); ctx.closePath(); ctx.fill();
+    }
+    ctx.strokeStyle = bodyC; ctx.lineWidth = 3.4;
+    ctx.beginPath(); ctx.moveTo(-23, -24); ctx.lineTo(-28, -18 + Math.sin(t * 4 + ph) * 2); ctx.stroke();
+  } else if (c.type === "camel") {
+    const sw = Math.sin(ph) * 10 * mv, sw2 = Math.sin(ph + Math.PI) * 10 * mv;
+    legLine(ctx, -13, -20, -13 + sw, 0, 5.4, "#a67a44");
+    legLine(ctx, 13, -20, 13 + sw2, 0, 5.4, "#a67a44");
+    ctx.fillStyle = "#c1914f";
+    ctx.beginPath(); ctx.ellipse(0, -28, 27, 13, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(-2, -40, 11, Math.PI, 0); ctx.fill(); // горб
+    ctx.strokeStyle = "#c1914f"; ctx.lineWidth = 8; ctx.lineCap = "round";
+    const headBob = Math.sin(ph * .5) * 2 * mv + Math.sin(t * 1.3 + c.seed * 9) * 1.6;
+    ctx.beginPath(); ctx.moveTo(20, -32); ctx.quadraticCurveTo(30, -46, 34, -50 + headBob); ctx.stroke();
+    ctx.fillStyle = "#c1914f";
+    ctx.beginPath(); ctx.ellipse(37, -50 + headBob, 8, 5, .2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#2a1c10";
+    ctx.beginPath(); ctx.arc(35, -52 + headBob, 1.6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#8a6134"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(-26, -30); ctx.lineTo(-30, -18 + Math.sin(t * 3 + ph) * 2.4); ctx.stroke();
+  } else if (c.type === "rabbit") {
+    const hop = c.moving ? Math.abs(Math.sin(ph * 1.6)) * 11 : 0;
+    ctx.translate(0, -hop);
+    ctx.fillStyle = c.seed > .5 ? "#e8e4da" : "#b9a48e";
+    ctx.beginPath(); ctx.ellipse(0, -11, 15, 10, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(13, -17, 8, 0, Math.PI * 2); ctx.fill();
+    const flop = Math.sin(ph * 1.6 - 1) * .5 * (c.moving ? 1 : .35);
+    ctx.save(); ctx.translate(11, -24); ctx.rotate(-.25 + flop);
+    ctx.beginPath(); ctx.ellipse(0, -9, 3.4, 10, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#f2b8c6";
+    ctx.beginPath(); ctx.ellipse(0, -9, 1.5, 6.4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "#2a1c10";
+    ctx.beginPath(); ctx.arc(16, -18, 1.6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#f6f1e6";
+    ctx.beginPath(); ctx.arc(-14, -14, 4.4, 0, Math.PI * 2); ctx.fill();
+  } else if (c.type === "scorpion") {
+    ctx.strokeStyle = "#7a4520"; ctx.lineWidth = 2.6; ctx.lineCap = "round";
+    for (let i = 0; i < 3; i++) {
+      const wig = Math.sin(ph * 3 + i * 2.1) * 3 * (c.moving ? 1 : .3);
+      legLine(ctx, -8 + i * 7, -6, -14 + i * 8 + wig, 1, 2.6, "#7a4520");
+      legLine(ctx, -8 + i * 7, -6, -10 + i * 8 - wig, 1, 2.6, "#6b3a1a");
+    }
+    ctx.fillStyle = "#8a4f22";
+    ctx.beginPath(); ctx.ellipse(0, -10, 17, 9, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#8a4f22"; ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-15, -12);
+    ctx.quadraticCurveTo(-26, -26 + Math.sin(t * 2 + c.seed * 9) * 2, -14, -30);
+    ctx.stroke();
+    ctx.fillStyle = "#5a2e12";
+    ctx.beginPath(); ctx.moveTo(-14, -30); ctx.lineTo(-19, -37); ctx.lineTo(-10, -33); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#a85f28";
+    ctx.beginPath(); ctx.ellipse(17, -8, 5.4, 4.4, 0, 0, Math.PI * 2); ctx.fill(); // клешня
+    ctx.fillStyle = "#160c04";
+    ctx.beginPath(); ctx.arc(14, -13, 1.8, 0, Math.PI * 2); ctx.fill();
+  } else if (c.type === "spider") {
+    ctx.strokeStyle = "#3a2438"; ctx.lineWidth = 2.8; ctx.lineCap = "round";
+    for (let s = -1; s <= 1; s += 2) {
+      for (let i = 0; i < 4; i++) {
+        const wig = Math.sin(ph * 2.6 + i * 1.7 + (s > 0 ? 1 : 0)) * 3.4 * (c.moving ? 1 : .25);
+        ctx.beginPath();
+        ctx.moveTo(s * 4, -8);
+        ctx.lineTo(s * (13 + i * 2), -14 - i + wig);
+        ctx.lineTo(s * (16 + i * 3), 0 + wig * .4);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = "#4a2e4a";
+    ctx.beginPath(); ctx.ellipse(-4, -11, 12, 10, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#5d3a5d";
+    ctx.beginPath(); ctx.arc(9, -9, 6.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ff5d5d";
+    ctx.beginPath(); ctx.arc(12, -11, 1.7, 0, Math.PI * 2); ctx.arc(12, -6, 1.4, 0, Math.PI * 2); ctx.fill();
+  } else if (c.type === "bat") {
+    const flyBob = Math.sin(t * 3.2 + c.seed * 20) * 4;
+    ctx.translate(0, -26 + flyBob);
+    const flap = Math.sin(t * 17 + c.seed * 30) * .55;
+    ctx.fillStyle = "#4a3566";
+    [-1, 1].forEach(s => {
+      ctx.save(); ctx.scale(s, 1); ctx.rotate(-flap * s * 0 + flap * .4);
+      ctx.beginPath();
+      ctx.moveTo(2, 0);
+      ctx.quadraticCurveTo(14, -10, 24, -4);
+      ctx.quadraticCurveTo(19, 1, 21, 6);
+      ctx.quadraticCurveTo(13, 3, 12, 8);
+      ctx.quadraticCurveTo(7, 4, 2, 6);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    });
+    ctx.fillStyle = "#5d4480";
+    ctx.beginPath(); ctx.ellipse(0, 0, 8, 9, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); // уши
+    ctx.moveTo(-6, -6); ctx.lineTo(-7, -13); ctx.lineTo(-2, -8);
+    ctx.moveTo(6, -6); ctx.lineTo(7, -13); ctx.lineTo(2, -8);
+    ctx.fill();
+    ctx.fillStyle = "#ffd93c";
+    ctx.beginPath(); ctx.arc(-3, -2, 1.6, 0, Math.PI * 2); ctx.arc(3, -2, 1.6, 0, Math.PI * 2); ctx.fill();
+  } else if (c.type === "crab") {
+    const stepPh = Math.sin(ph * 2);
+    ctx.strokeStyle = "#c24a26"; ctx.lineWidth = 3; ctx.lineCap = "round";
+    for (let s = -1; s <= 1; s += 2) {
+      for (let i = 0; i < 3; i++) {
+        const wig = Math.sin(ph * 3 + i * 2 + (s > 0 ? 2 : 0)) * 3 * (c.moving ? 1 : .2);
+        ctx.beginPath();
+        ctx.moveTo(s * 12, -4);
+        ctx.lineTo(s * 20, -2 + wig * .3);
+        ctx.lineTo(s * 24, 2 + wig);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = "#e05a2c";
+    ctx.beginPath(); ctx.arc(0, -8, 15, Math.PI, 0); ctx.lineTo(15, -3); ctx.lineTo(-15, -3); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#f07840";
+    ctx.beginPath(); ctx.ellipse(0, -13, 11, 6, 0, 0, Math.PI * 2); ctx.fill();
+    const snap = Math.sin(t * 3 + c.seed * 12 + stepPh) * .16;
+    ctx.fillStyle = "#d94f24";
+    [-1, 1].forEach(s => {
+      ctx.save(); ctx.translate(s * 15, -9); ctx.rotate(s * snap);
+      ctx.beginPath(); ctx.arc(s * 3, 0, 6.4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(s * 3, -4); ctx.lineTo(s * 10, -9); ctx.lineTo(s * 7, -1); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    });
+    ctx.strokeStyle = "#8a2f14"; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(-4, -16); ctx.lineTo(-4, -21); ctx.moveTo(4, -16); ctx.lineTo(4, -21); ctx.stroke();
+    ctx.fillStyle = "#160c04";
+    ctx.beginPath(); ctx.arc(-4, -22, 2, 0, Math.PI * 2); ctx.arc(4, -22, 2, 0, Math.PI * 2); ctx.fill();
+  } else if (c.type === "gull") {
+    const peck = !c.moving && Math.sin(t * .9 + c.seed * 24) > .92 ? .5 : 0;
+    ctx.strokeStyle = "#e08a3c"; ctx.lineWidth = 2.4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-3, -8); ctx.lineTo(-3, 0); ctx.moveTo(4, -8); ctx.lineTo(4, 0); ctx.stroke();
+    ctx.fillStyle = "#f4f6f8";
+    ctx.beginPath(); ctx.ellipse(0, -13, 15, 9, -.12, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#c8d2da";
+    ctx.beginPath(); ctx.ellipse(-1, -15, 10, 5.4, -.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#f4f6f8";
+    ctx.beginPath(); ctx.arc(13, -20 - peck * 12, 6.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#f2a03c";
+    ctx.beginPath(); ctx.moveTo(18, -20 - peck * 12); ctx.lineTo(26, -18 - peck * 15); ctx.lineTo(18, -17 - peck * 12); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#14202c";
+    ctx.beginPath(); ctx.arc(15, -21 - peck * 12, 1.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#d5dde4"; ctx.lineWidth = 3.4;
+    ctx.beginPath(); ctx.moveTo(-14, -14); ctx.lineTo(-21, -11 + Math.sin(t * 5 + ph) * (c.moving ? 2 : 0)); ctx.stroke();
+  } else if (c.type === "wisp") {
+    const bob = Math.sin(t * 2.4 + c.seed * 30) * 6;
+    ctx.translate(0, -22 + bob);
+    ctx.fillStyle = "rgba(190,140,255,.28)";
+    ctx.beginPath(); ctx.arc(-c.dirX * 12, -c.dirY * 8 + 6, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(160,110,255,.4)";
+    ctx.beginPath(); ctx.arc(-c.dirX * 20, -c.dirY * 13 + 11, 6, 0, Math.PI * 2); ctx.fill();
+    const g = ctx.createRadialGradient(0, 0, 1, 0, 0, 17);
+    g.addColorStop(0, "rgba(255,255,255,.98)");
+    g.addColorStop(.4, "rgba(216,170,255,.9)");
+    g.addColorStop(1, "rgba(150,80,255,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#2a1050";
+    ctx.beginPath(); ctx.arc(-3.4, -1, 1.8, 0, Math.PI * 2); ctx.arc(3.4, -1, 1.8, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawSkyBirds(ctx, vr, t) {
+  const birds = [[0, 0], [-34, 10], [34, 10], [-62, 24], [62, 24]];
+  ctx.strokeStyle = "rgba(24,18,36,.85)";
+  ctx.lineWidth = 3; ctx.lineCap = "round";
+  for (const f of skyBirds) {
+    birds.forEach(([ox, oy], bi) => {
+      const x = f.x + ox, y = f.y + oy + Math.sin(t * 1.6 + bi) * 4;
+      if (x < vr.l - 80 || x > vr.l + vr.w + 80 || y < vr.t - 80 || y > vr.t + vr.h + 80) return;
+      ctx.fillStyle = "rgba(20,16,40,.15)";
+      ctx.beginPath(); ctx.ellipse(x + 46, y + 74, 16, 5, 0, 0, Math.PI * 2); ctx.fill();
+      const flap = Math.sin(t * 9 + bi * 1.3 + f.seed * 10) * 7;
+      ctx.beginPath();
+      ctx.moveTo(x - 15, y + flap);
+      ctx.quadraticCurveTo(x - 6, y - 6, x, y);
+      ctx.quadraticCurveTo(x + 6, y - 6, x + 15, y + flap);
+      ctx.stroke();
+    });
+  }
+}
+
+/* ---- Отрисовка игрока (живой персонаж с походкой) ---- */
+function limb(ctx, x1, y1, x2, y2, w, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+}
+function drawHero(ctx, p, t, isCurrent) {
+  const S = 1.08;
+  const zi = zoneIndexAtY(p.wy);
+  const inWater = inWaterAt(p.wx, p.wy);
+  const phase = p._phase || 0;
+  const mv = p._moveAmt || 0;
+  const backView = (p._dirY || 1) < -0.55;
+  const seed = p._seed || 0;
+
+  // Золотое кольцо текущего игрока — под ногами, до тела персонажа
+  if (isCurrent) {
+    ctx.strokeStyle = "rgba(245,200,110,.95)";
+    ctx.lineWidth = 3.4;
+    ctx.setLineDash([12, 8]);
+    ctx.lineDashOffset = -t * 34;
+    ctx.beginPath(); ctx.ellipse(p.wx, p.wy + 3, 31, 11.4, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.save();
+  ctx.translate(p.wx, p.wy);
+  // Тень на земле (у Феи — далеко внизу, она парит)
+  const fairy = p.charId === "fairy";
+  ctx.fillStyle = "rgba(12,8,20,.32)";
+  ctx.beginPath(); ctx.ellipse(0, 3, fairy ? 21 : 25, fairy ? 6.4 : 8, 0, 0, Math.PI * 2); ctx.fill();
+  const hoverOff = fairy ? -(13 + Math.sin(t * 3 + seed) * 3) : 0;
+  const breathe = Math.sin(t * 2 + seed * 7) * 1.3;
+  const bobY = -Math.abs(Math.sin(phase)) * 5 * mv + hoverOff;
+
+  ctx.scale((p._face || 1) * S, S);
+  ctx.translate(0, bobY);
+
+  const skin = { ork: "#6abe30", elf: "#f2c9a4", fairy: "#ffd9c2", mermaid: "#ffc9a8" }[p.charId];
+  const legSwing = Math.sin(phase) * mv;
+  const liftL = Math.max(0, -Math.cos(phase)) * 7 * mv;
+  const liftR = Math.max(0, Math.cos(phase)) * 7 * mv;
+
+  /* --- Ноги / хвост --- */
+  if (p.charId === "mermaid") {
+    const wig = Math.sin(phase * 1.5) * 8 * mv + Math.sin(t * 2 + seed) * 3 * (1 - mv);
+    const inSea = inWater;
+    const tailEndX = inSea ? -36 : -27;
+    const tailEndY = inSea ? -18 + Math.sin(t * 3 + seed) * 3 : -3 + Math.abs(Math.sin(phase * 1.5)) * -3 * mv;
+    const mx = -14 + wig * .4, my = inSea ? -26 : -16;
+    ctx.lineCap = "round";
+    const tg = ctx.createLinearGradient(0, -40, tailEndX, tailEndY);
+    tg.addColorStop(0, "#2fae8f"); tg.addColorStop(1, "#157a8c");
+    ctx.strokeStyle = tg; ctx.lineWidth = 17;
+    ctx.beginPath(); ctx.moveTo(0, -38);
+    ctx.quadraticCurveTo(mx, my, tailEndX, tailEndY); ctx.stroke();
+    ctx.strokeStyle = "rgba(140,240,220,.5)"; ctx.lineWidth = 3;
+    for (let i = 1; i <= 3; i++) {
+      const tt = i / 4;
+      const px = (1 - tt) * (1 - tt) * 0 + 2 * (1 - tt) * tt * mx + tt * tt * tailEndX;
+      const py = (1 - tt) * (1 - tt) * -38 + 2 * (1 - tt) * tt * my + tt * tt * tailEndY;
+      ctx.beginPath(); ctx.arc(px, py, 7 - i, .3, Math.PI - .6); ctx.stroke();
+    }
+    // Хвостовой плавник
+    ctx.fillStyle = "#1b8aa5";
+    ctx.save(); ctx.translate(tailEndX, tailEndY); ctx.rotate(inSea ? -.5 : .4);
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(-17, -11); ctx.lineTo(-13, 1); ctx.lineTo(-17, 12); ctx.lineTo(0, 3);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  } else {
+    const pants = { ork: "#5a3a1c", elf: "#245c4c", fairy: skin }[p.charId];
+    const shoe = { ork: "#33200e", elf: "#6b4423", fairy: "#ff7ba9" }[p.charId];
+    const dangle = fairy ? (6 + Math.sin(t * 3 + seed) * 2) : 0;
+    limb(ctx, -7, -36, -8 + legSwing * 5, -3 - liftL + dangle, 8.2, pants);
+    limb(ctx, 7, -36, 8 - legSwing * 5, -3 - liftR + dangle, 8.2, pants);
+    ctx.fillStyle = shoe;
+    ctx.beginPath(); ctx.ellipse(-8 + legSwing * 5 + 2, -1.6 - liftL + dangle, 6.4, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(8 - legSwing * 5 + 2, -1.6 - liftR + dangle, 6.4, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
+  /* --- Крылья феи (позади тела) --- */
+  if (fairy) {
+    const flapA = Math.sin(t * 26 + seed) * .5;
+    ctx.fillStyle = "rgba(175,238,255,.5)";
+    ctx.strokeStyle = "rgba(255,255,255,.75)"; ctx.lineWidth = 1.6;
+    [-1, 1].forEach(sg => {
+      ctx.save(); ctx.translate(sg * 8, -60); ctx.rotate(sg * (.55 + flapA * .5));
+      ctx.beginPath(); ctx.ellipse(sg * 17, 0, 19, 8.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    });
+  }
+  /* --- Плащ эльфа и длинные волосы (позади) --- */
+  if (p.charId === "elf") {
+    const swayC = Math.sin(phase * .5) * 4 * mv + Math.sin(t * 2 + seed) * 2;
+    ctx.fillStyle = "rgba(109,40,168,.92)";
+    ctx.beginPath();
+    ctx.moveTo(-12, -68);
+    ctx.quadraticCurveTo(-24 + swayC, -30, -17 + swayC * 1.4, -8);
+    ctx.quadraticCurveTo(-8, -14, -8, -40);
+    ctx.closePath(); ctx.fill();
+  }
+  if (p.charId === "fairy" || p.charId === "mermaid") {
+    const hairC = p.charId === "fairy" ? "#f7c948" : "#1f8a70";
+    const swayH = Math.sin(t * 2.2 + seed * 5) * 3 + Math.sin(phase) * 4 * mv;
+    ctx.fillStyle = hairC;
+    ctx.beginPath();
+    ctx.moveTo(-11, -86);
+    ctx.quadraticCurveTo(-19 + swayH * .4, -58, -15 + swayH, -34);
+    ctx.quadraticCurveTo(-8, -42, -9, -62);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(11, -86);
+    ctx.quadraticCurveTo(19 - swayH * .4, -58, 15 - swayH, -34);
+    ctx.quadraticCurveTo(8, -42, 9, -62);
+    ctx.closePath(); ctx.fill();
+  }
+
+  /* --- Торс --- */
+  const torsoTop = -68 + breathe * .4;
+  if (p.charId === "ork") {
+    ctx.fillStyle = "#7a4a21";
+    rrPath(ctx, -18, torsoTop, 36, 34, 10); ctx.fill();
+    ctx.fillStyle = "#8a5a2b";
+    ctx.beginPath(); ctx.ellipse(0, -42, 13, 9, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#3d2410";
+    ctx.fillRect(-18, -40, 36, 6);
+    ctx.fillStyle = "#f5c86e";
+    ctx.fillRect(-4, -40, 8, 6);
+  } else if (p.charId === "elf") {
+    ctx.fillStyle = "#2fa8a0";
+    ctx.beginPath();
+    ctx.moveTo(-12, torsoTop); ctx.lineTo(12, torsoTop); ctx.lineTo(9, -36); ctx.lineTo(-9, -36);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#174f47";
+    ctx.fillRect(-11, -42, 22, 5);
+    ctx.fillStyle = "#f5c86e";
+    ctx.fillRect(-3, -42, 6, 5);
+  } else if (p.charId === "fairy") {
+    const dg = ctx.createLinearGradient(0, -66, 0, -18);
+    dg.addColorStop(0, "#ff8fb3"); dg.addColorStop(1, "#e0528a");
+    ctx.fillStyle = dg;
+    ctx.beginPath();
+    ctx.moveTo(-9, -66); ctx.lineTo(9, -66); ctx.lineTo(21, -19); ctx.lineTo(-21, -19);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.55)";
+    ctx.beginPath(); ctx.ellipse(0, -20, 18, 4.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffd35c";
+    ctx.fillRect(-9, -44, 18, 3.6);
+  } else { // русалка: торс и лиф из ракушек
+    ctx.fillStyle = skin;
+    rrPath(ctx, -11, torsoTop, 22, 32, 9); ctx.fill();
+    ctx.fillStyle = "#8a5fa8";
+    ctx.beginPath(); ctx.arc(-6, -52, 6.4, 0, Math.PI * 2); ctx.arc(6, -52, 6.4, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(90,50,140,.6)"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(-6, -52, 4, 0, Math.PI * 2); ctx.arc(6, -52, 4, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  /* --- Руки (поверх торса по бокам) --- */
+  const armSwing = Math.sin(phase + Math.PI) * 6 * mv;
+  const armSwing2 = Math.sin(phase) * 6 * mv;
+  const sleeve = { ork: skin, elf: "#2fa8a0", fairy: skin, mermaid: skin }[p.charId];
+  let handLX = -19, handLY = -40 + armSwing, handRX = 19, handRY = -40 + armSwing2;
+  if (p.charId === "mermaid" && inWater) { // гребки в воде
+    const strokeA = phase * 1.5;
+    handLX = -20 + Math.cos(strokeA) * 4; handLY = -42 + Math.sin(strokeA) * 10 * mv;
+    handRX = 20 + Math.cos(strokeA + Math.PI) * 4; handRY = -42 + Math.sin(strokeA + Math.PI) * 10 * mv;
+  }
+  limb(ctx, -13, -62, handLX, handLY, 7.4, sleeve);
+  limb(ctx, 13, -62, handRX, handRY, 7.4, sleeve);
+  ctx.fillStyle = skin;
+  ctx.beginPath(); ctx.arc(handLX, handLY, 4.4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(handRX, handRY, 4.4, 0, Math.PI * 2); ctx.fill();
+  // Аксессуары в руках
+  if (p.charId === "ork") { // дубинка
+    ctx.save(); ctx.translate(handRX, handRY); ctx.rotate(.5 + Math.sin(phase) * .5 * mv);
+    ctx.strokeStyle = "#8a5a2b"; ctx.lineWidth = 5.4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(6, -19); ctx.stroke();
+    ctx.fillStyle = "#6b4423";
+    ctx.beginPath(); ctx.arc(7, -21, 5.4, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  } else if (p.charId === "elf") { // лук
+    ctx.save(); ctx.translate(handLX, handLY); ctx.rotate(-.3 + Math.sin(phase + Math.PI) * .3 * mv);
+    ctx.strokeStyle = "#8a5a2b"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(6, 0, 17, -1.15, 1.15); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(6 + Math.cos(-1.15) * 17, Math.sin(-1.15) * 17);
+    ctx.lineTo(6 + Math.cos(1.15) * 17, Math.sin(1.15) * 17);
+    ctx.stroke();
+    ctx.restore();
+  } else if (fairy) { // палочка со звездой
+    ctx.save(); ctx.translate(handRX, handRY); ctx.rotate(-.6 + Math.sin(t * 6 + seed) * .18);
+    ctx.strokeStyle = "#b9832f"; ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(9, -17); ctx.stroke();
+    const tw = .75 + Math.sin(t * 5 + seed * 3) * .25;
+    ctx.fillStyle = "#ffd93c";
+    ctx.save(); ctx.translate(10, -19); ctx.scale(tw, tw);
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2 - Math.PI / 2, rad = k % 2 ? 3 : 7;
+      const px = Math.cos(a) * rad, py = Math.sin(a) * rad;
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.restore();
+  }
+
+  /* --- Голова --- */
+  const headR = p.charId === "ork" ? 13.4 : 11.6;
+  const headY = -79 + breathe * .5;
+  if (backView && (p.charId === "fairy" || p.charId === "mermaid" || p.charId === "elf")) {
+    ctx.fillStyle = p.charId === "mermaid" ? "#1f8a70" : "#f7c948";
+    ctx.beginPath(); ctx.arc(0, headY, headR + 1.4, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.fillStyle = skin;
+    ctx.beginPath(); ctx.arc(0, headY, headR, 0, Math.PI * 2); ctx.fill();
+  }
+  // Уши
+  if (p.charId === "ork") {
+    ctx.fillStyle = skin;
+    [-1, 1].forEach(sg => {
+      ctx.beginPath(); ctx.moveTo(sg * 11, headY - 4); ctx.lineTo(sg * 21, headY - 11); ctx.lineTo(sg * 12, headY + 2); ctx.closePath(); ctx.fill();
+    });
+  } else if (p.charId === "elf") {
+    ctx.fillStyle = skin;
+    [-1, 1].forEach(sg => {
+      ctx.beginPath(); ctx.moveTo(sg * 10, headY - 6); ctx.lineTo(sg * 20, headY - 16); ctx.lineTo(sg * 11, headY + 1); ctx.closePath(); ctx.fill();
+    });
+  }
+  // Волосы / причёски
+  if (p.charId === "ork") {
+    ctx.fillStyle = "#243b12";
+    ctx.beginPath(); ctx.arc(0, headY - headR * .55, headR * .82, Math.PI * 1.05, Math.PI * 1.95); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-4, headY - headR - 1); ctx.lineTo(0, headY - headR - 7); ctx.lineTo(4, headY - headR - 1); ctx.closePath(); ctx.fill();
+  } else if (p.charId === "elf") {
+    ctx.fillStyle = "#f5d76e";
+    ctx.beginPath(); ctx.arc(0, headY - 2, headR + .6, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.fillRect(-headR - .5, headY - 6, 3.4, 13);
+    ctx.fillRect(headR - 3, headY - 6, 3.4, 13);
+    ctx.fillStyle = "#2fa84f";
+    for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.arc(k * 4.4, headY - headR - 1 + Math.abs(k) * 1.4, 2, 0, Math.PI * 2); ctx.fill(); }
+  } else if (p.charId === "fairy") {
+    ctx.fillStyle = "#f7c948";
+    ctx.beginPath(); ctx.arc(0, headY - 2, headR + .6, Math.PI, Math.PI * 2); ctx.fill();
+    const flowerCols = ["#ff8fb3", "#ffffff", "#ffd35c", "#ff8fb3", "#ffffff"];
+    flowerCols.forEach((col, k) => {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(-8 + k * 4, headY - headR - 1 + Math.abs(k - 2) * 1.8, 2.2, 0, Math.PI * 2); ctx.fill();
+    });
+  } else if (p.charId === "mermaid") {
+    ctx.fillStyle = "#1f8a70";
+    ctx.beginPath(); ctx.arc(0, headY - 1.6, headR + .7, Math.PI * .95, Math.PI * 2.05); ctx.fill();
+    ctx.fillStyle = "#ffd9ec";
+    ctx.beginPath(); ctx.arc(9, headY - headR + 2, 2.6, 0, Math.PI * 2); ctx.fill();
+  }
+  // Лицо (не со спины)
+  if (!backView) {
+    const blink = (((t / 3.4 + seed) % 1) + 1) % 1 < .045;
+    ctx.strokeStyle = "#2a1c14"; ctx.lineWidth = 1.9; ctx.lineCap = "round";
+    [-4.2, 4.2].forEach(ex => {
+      ctx.beginPath();
+      if (blink) { ctx.moveTo(ex - 1.8, headY - 1); ctx.lineTo(ex + 1.8, headY - 1); }
+      else { ctx.moveTo(ex, headY - 2.4); ctx.lineTo(ex, headY + 1); }
+      ctx.stroke();
+    });
+    if (p.charId === "ork") {
+      ctx.strokeStyle = "#2c4d14"; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(-7, headY - 6); ctx.lineTo(-2, headY - 4.4); ctx.moveTo(7, headY - 6); ctx.lineTo(2, headY - 4.4); ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.beginPath(); ctx.moveTo(-5.4, headY + 5.6); ctx.lineTo(-4.2, headY + 1.4); ctx.lineTo(-3, headY + 5.6); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(3, headY + 5.6); ctx.lineTo(4.2, headY + 1.4); ctx.lineTo(5.4, headY + 5.6); ctx.closePath(); ctx.fill();
+    } else {
+      ctx.strokeStyle = "#8a5a3b"; ctx.lineWidth = 1.7;
+      ctx.beginPath(); ctx.arc(0, headY + 2.6, 3.4, Math.PI * .15, Math.PI * .85); ctx.stroke();
+      if (p.charId === "elf" || p.charId === "fairy") {
+        ctx.fillStyle = "rgba(255,150,140,.65)";
+        ctx.beginPath(); ctx.arc(-7.4, headY + 1.6, 2.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(7.4, headY + 1.6, 2.2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+
+  /* --- Табличка с именем и указатели (без зеркалирования) --- */
+  ctx.font = "700 15px system-ui, sans-serif";
+  const label = p.name;
+  const tw = ctx.measureText(label).width + 20;
+  const plateY = p.wy - 112;
+  ctx.fillStyle = p.color;
+  rrPath(ctx, p.wx - tw / 2, plateY - 11, tw, 22, 11);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,.4)"; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(label, p.wx, plateY + 1);
+
+  if (isCurrent) {
+    const ay = plateY - 24 + Math.sin(t * 4.2) * 4;
+    ctx.fillStyle = "#f5c86e";
+    ctx.strokeStyle = "rgba(90,50,0,.85)"; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(p.wx - 10, ay); ctx.lineTo(p.wx + 10, ay); ctx.lineTo(p.wx, ay + 13);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  if (pendingQuest && pendingQuest.player === p) {
+    const tp = worldPointForPos(pendingQuest.pos);
+    const ang = Math.atan2(tp.y - p.wy, tp.x - p.wx);
+    ctx.save();
+    ctx.translate(p.wx, isCurrent ? plateY - 56 : plateY - 30);
+    ctx.rotate(ang);
+    ctx.fillStyle = "#ffd93c";
+    ctx.strokeStyle = "rgba(90,50,0,.8)"; ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(13, 0); ctx.lineTo(-7, -8); ctx.lineTo(-3, 0); ctx.lineTo(-7, 8);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/* ---- Свет, частицы, HUD и главный цикл мира ---- */
+function drawAdditiveLights(ctx, vr, t) {
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.scale(vr.scale, vr.scale);
+  ctx.translate(-vr.l, -vr.t);
+  const glow = (x, y, r, color, a) => {
+    if (x < vr.l - r || x > vr.l + vr.w + r || y < vr.t - r || y > vr.t + vr.h + r) return;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0, color + a + ")");
+    g.addColorStop(1, color + "0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  };
+  for (const pr of worldProps) {
+    if (pr.type === "campfire") glow(pr.x, pr.y - 14, 165, "rgba(255,160,60,", .30 + Math.sin(t * 9 + pr.phase) * .05);
+    else if (pr.type === "brazier") glow(pr.x, pr.y - 18, 115, "rgba(255,140,55,", .24 + Math.sin(t * 11 + pr.phase) * .04);
+    else if (pr.type === "crystal") glow(pr.x, pr.y - 18, 72, pr.seed > .5 ? "rgba(110,220,255," : "rgba(255,130,200,", .16 + Math.sin(t * 2.2 + pr.phase) * .05);
+    else if (pr.type === "portal") glow(pr.x, pr.y - 72, 230, "rgba(170,110,255,", .3 + Math.sin(t * 2.4) * .06);
+    else if (pr.type === "runestone") glow(pr.x, pr.y - 36, 84, "rgba(190,130,255,", .15 + Math.sin(t * 2 + pr.phase) * .04);
+    else if (pr.type === "cabin") glow(pr.x + 28 * pr.scale, pr.y - 30 * pr.scale, 90, "rgba(255,190,90,", .16);
+  }
+  // Волшебный свет Феи
+  for (const p of players) {
+    if (p.charId === "fairy" && p.wx !== undefined) {
+      glow(p.wx + 14 * (p._face || 1), p.wy - 44, 58, "rgba(255,220,140,", .13 + Math.sin(t * 5) * .03);
+    }
+  }
+  ctx.restore();
+}
+function drawWorldParticles(ctx, t) {
+  const zi = zoneIndexAtY(camFocus.y);
+  if (zi === 2 || zi === 4) ctx.globalCompositeOperation = "lighter";
+  for (const p of ambPartsW) {
+    const a = ambProfile(zi).alpha * Math.sin(Math.PI * Math.min(1, p.life / p.max));
+    ctx.fillStyle = ambProfile(zi).color + a.toFixed(3) + ")";
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalCompositeOperation = "source-over";
+  for (const p of wfx) {
+    const frac = Math.min(1, p.life / p.max);
+    const a = 1 - frac;
+    if (p.type === "ring") {
+      const r = p.size + (p.grow || 60) * frac;
+      ctx.strokeStyle = p.color + (a * .95).toFixed(3) + ")";
+      ctx.lineWidth = 3.4 * (1 - frac * .5);
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, r, r * .42, 0, 0, Math.PI * 2); ctx.stroke();
+    } else if (p.type === "dust") {
+      const r = p.size + (p.grow || 20) * frac;
+      ctx.fillStyle = p.color + (a * .55).toFixed(3) + ")";
+      ctx.beginPath(); ctx.ellipse(p.x, p.y - frac * 7, r, r * .62, 0, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = p.color + a.toFixed(3) + ")";
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 - frac * .4), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+function drawQuestChip(ctx, cssW) {
+  if (!pendingQuest || !players.length) return;
+  const p = pendingQuest.player;
+  if (p.wx === undefined) return;
+  const tp = worldPointForPos(pendingQuest.pos);
+  const dist = Math.hypot(tp.x - p.wx, tp.y - p.wy);
+  const z = getZone(pendingQuest.pos);
+  const text = `🎯 Камень ${pendingQuest.pos} · ${z.icon} ${z.name} · ${Math.round(dist / 10)} м`;
+  ctx.font = "700 15px system-ui, sans-serif";
+  const tw = ctx.measureText(text).width + 30;
+  const x = cssW / 2 - tw / 2, y = 88;
+  ctx.fillStyle = "rgba(16,6,32,.82)";
+  rrPath(ctx, x, y, tw, 34, 17); ctx.fill();
+  ctx.strokeStyle = "rgba(245,200,110,.85)"; ctx.lineWidth = 1.8; ctx.stroke();
+  ctx.fillStyle = "#ffe9b8";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(text, cssW / 2, y + 18);
+}
+
+function viewRect() {
+  const canvas = $("worldCanvas");
+  const cssW = (canvas && canvas._cssW) || 360, cssH = (canvas && canvas._cssH) || 600;
+  const baseH = cssW < 560 ? 640 : 760;
+  const vh = baseH / (camZoom || 1);
+  const scale = cssH / vh;
+  const vw = cssW / scale;
+  let l, tp;
+  if (vw < WORLD_W) l = Math.max(-130, Math.min(WORLD_W - vw + 130, camFocus.x - vw / 2));
+  else l = (WORLD_W - vw) / 2;
+  if (vh < WORLD_H) tp = Math.max(-130, Math.min(WORLD_H - vh + 130, camFocus.y - vh / 2));
+  else tp = (WORLD_H - vh) / 2;
+  return { l, t: tp, w: vw, h: vh, scale };
+}
+function defaultZoomLevel() { return 1; }
+
+function worldFrame(tms) {
+  requestAnimationFrame(worldFrame);
+  const canvas = $("worldCanvas"), panel = $("mapViewport");
+  if (!canvas || !panel) return;
+  if ($("gameScreen").classList.contains("hidden")) { lastWorldT = tms; return; }
+  if (canvas._cssW !== panel.clientWidth || canvas._cssH !== panel.clientHeight) resizeCanvasWorld();
+  const dt = Math.min(.05, lastWorldT ? (tms - lastWorldT) / 1000 : .016);
+  lastWorldT = tms;
+  worldT = tms / 1000;
+  const t = worldT;
+
+  updatePlayerControl(dt);
+  updateCreatures(dt);
+  updateSkyLife(dt);
+
+  // Камера: след за игроком или переход к цели
+  const cur = players[current];
+  const desired = (editMode || camMode === "goto") ? camGoal : (cur && cur.wx !== undefined ? { x: cur.wx, y: cur.wy } : camGoal);
+  const rate = camMode === "goto" ? 3.0 : 7.5;
+  const k = 1 - Math.exp(-rate * dt);
+  camFocus.x += (desired.x - camFocus.x) * k;
+  camFocus.y += (desired.y - camFocus.y) * k;
+  if (camMode === "goto" && Math.hypot(camGoal.x - camFocus.x, camGoal.y - camFocus.y) < 8) camMode = "follow";
+  camZoom += (zoomTarget - camZoom) * (1 - Math.exp(-dt * 8));
+
+  const vr = viewRect();
+  updateParticles(dt, vr);
+
+  /* --- Рендер --- */
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const dpr = canvas._dpr || 1;
+  const cssW = canvas._cssW, cssH = canvas._cssH;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#170a2e";
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  ctx.save();
+  ctx.scale(vr.scale, vr.scale);
+  ctx.translate(-vr.l, -vr.t);
+
+  drawGround(ctx, vr);
+  drawGroundDetails(ctx, vr);
+  drawCloudShadows(ctx, vr);
+
+  const items = [];
+  CELL_POINTS.forEach((pt, i) => {
+    if (pt[0] < vr.l - 90 || pt[0] > vr.l + vr.w + 90 || pt[1] < vr.t - 120 || pt[1] > vr.t + vr.h + 120) return;
+    items.push({ y: pt[1] + 16, fn: () => drawStone(ctx, i, pt[0], pt[1], t) });
+  });
+  for (const pr of worldProps) {
+    if (pr.x < vr.l - 170 || pr.x > vr.l + vr.w + 170 || pr.y < vr.t - 220 || pr.y > vr.t + vr.h + 170) continue;
+    items.push({ y: pr.y, fn: () => drawProp(ctx, pr, t) });
+  }
+  for (const c of worldCreatures) {
+    if (c.x < vr.l - 110 || c.x > vr.l + vr.w + 110 || c.y < vr.t - 130 || c.y > vr.t + vr.h + 110) continue;
+    items.push({ y: c.y + 8, fn: () => drawCreature(ctx, c, t) });
+  }
+  players.forEach((p, idx) => {
+    if (p.wx === undefined) return;
+    if (p.wx < vr.l - 130 || p.wx > vr.l + vr.w + 130 || p.wy < vr.t - 170 || p.wy > vr.t + vr.h + 130) return;
+    items.push({ y: p.wy, fn: () => drawHero(ctx, p, t, idx === current && !gameOver) });
+  });
+  items.sort((a, b) => a.y - b.y);
+  for (const it of items) it.fn();
+
+  drawWaterSurface(ctx, vr, t);
+  drawSkyBirds(ctx, vr, t);
+  drawWorldParticles(ctx, t);
+  ctx.restore();
+
+  // Экранный свет по зоне игрока: темнота пещеры с «фонариком», виньетка
+  const focusP = cur && cur.wx !== undefined ? cur : null;
+  if (focusP) {
+    const zi = zoneIndexAtY(focusP.wy);
+    const px = (focusP.wx - vr.l) * vr.scale, py = (focusP.wy - vr.t) * vr.scale;
+    if (zi === 2) {
+      const g = ctx.createRadialGradient(px, py, 70, px, py, Math.max(cssW, cssH) * .72);
+      g.addColorStop(0, "rgba(4,2,12,0)");
+      g.addColorStop(1, "rgba(4,2,12,.66)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, cssW, cssH);
+    } else if (zi === 4) {
+      const g = ctx.createRadialGradient(px, py, 120, px, py, Math.max(cssW, cssH) * .8);
+      g.addColorStop(0, "rgba(30,8,60,0)");
+      g.addColorStop(1, "rgba(24,6,50,.42)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, cssW, cssH);
+    }
+    if (zi === 3 && inWaterAt(focusP.wx, focusP.wy)) {
+      ctx.fillStyle = "rgba(18,110,155,.16)";
+      ctx.fillRect(0, 0, cssW, cssH);
+    }
+  }
+  const vg = ctx.createRadialGradient(cssW / 2, cssH / 2, Math.min(cssW, cssH) * .55, cssW / 2, cssH / 2, Math.max(cssW, cssH) * .78);
+  vg.addColorStop(0, "rgba(8,2,18,0)");
+  vg.addColorStop(1, "rgba(8,2,18,.34)");
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  drawAdditiveLights(ctx, vr, t);
+  drawQuestChip(ctx, cssW);
+}
+function startWorldLoop() {
+  if (worldLoopStarted) return;
+  worldLoopStarted = true;
+  requestAnimationFrame(worldFrame);
 }
 
 /* ================= РЕНДЕР ================= */
@@ -940,90 +2693,38 @@ async function offerTask(player) {
 
 function setDice(v) { $("dice").dataset.value = v; }
 
-function cellElByPos(pos) {
-  if (pos <= 0) return $("startStrip");
-  return document.querySelector(`.cell[data-pos="${pos}"]`);
-}
+function cellElByPos(pos) { return null; }
 
+/* Камень на карте — мировая точка */
 function worldPointForPos(pos) {
-  if (!pos || pos <= 0) return { x: START_PT[0], y: START_PT[1] };
-  const pt = CELL_POINTS[pos - 1] || START_PT;
+  if (!pos || pos <= 0) {
+    const s1 = CELL_POINTS[0] || [240, 5076];
+    return { x: s1[0] - 150, y: s1[1] - 120 };
+  }
+  const pt = CELL_POINTS[pos - 1] || [WORLD_W / 2, WORLD_H / 2];
   return { x: pt[0], y: pt[1] };
 }
 
-/* Камера большой карты: видна только окрестность текущего игрока.
-   camScale — приближение (зум кнопками +/− на карте). */
-let camX = 0, camY = 0, camAnimId = null, camScale = 1.35;
-function defaultCamScale() { return window.innerWidth < 600 ? 1.5 : 1.3; }
-function applyCamera() {
-  const world = $("mapWorld");
-  if (world) world.style.transform = `translate(${-camX}px,${-camY}px) scale(${camScale})`;
-}
-function cameraTargetForPoint(pt, scale) {
-  const s = scale || camScale;
-  const vp = $("mapViewport"), world = $("mapWorld");
-  if (!vp || !world) return { x: 0, y: 0 };
-  const vw = vp.clientWidth, vh = vp.clientHeight;
-  const ww = world.clientWidth * s, wh = world.clientHeight * s;
-  const px = pt.x / 100 * ww, py = pt.y / 100 * wh;
-  return {
-    x: Math.max(0, Math.min(Math.max(0, ww - vw), px - vw / 2)),
-    y: Math.max(0, Math.min(Math.max(0, wh - vh), py - vh / 2))
-  };
-}
+/* Камера мира: плавный переход к точке и следование за игроком */
 function setCameraToPoint(pt) {
-  const t = cameraTargetForPoint(pt);
-  camX = t.x; camY = t.y; applyCamera();
+  camFocus = { x: pt.x, y: pt.y };
+  camGoal = { x: pt.x, y: pt.y };
+  camMode = "follow";
 }
-function animateCameraToPoint(pt, dur = 550, scaleTo = null) {
-  const sTo = scaleTo === null ? camScale : scaleTo;
-  const target = cameraTargetForPoint(pt, sTo);
-  const sx = camX, sy = camY, ss = camScale, t0 = performance.now();
-  if (camAnimId) cancelAnimationFrame(camAnimId);
-  function step(now) {
-    const p = Math.min(1, (now - t0) / dur);
-    const e = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-    camX = sx + (target.x - sx) * e;
-    camY = sy + (target.y - sy) * e;
-    camScale = ss + (sTo - ss) * e;
-    applyCamera();
-    if (p < 1) camAnimId = requestAnimationFrame(step);
-  }
-  camAnimId = requestAnimationFrame(step);
-}
-function followCameraAt(pt) {
-  const t = cameraTargetForPoint(pt);
-  camX += (t.x - camX) * 0.18;
-  camY += (t.y - camY) * 0.18;
-  applyCamera();
+function animateCameraToPoint(pt) {
+  camGoal = { x: pt.x, y: pt.y };
+  camMode = "goto";
 }
 function zoomCamera(factor) {
-  if (!$("mapWorld")) return;
-  const pt = worldPointForPos(players.length ? players[current].pos : 1);
-  const ns = Math.max(1, Math.min(2.6, camScale * factor));
-  animateCameraToPoint(pt, 480, ns);
+  zoomTarget = Math.max(.65, Math.min(1.9, zoomTarget * factor));
 }
-function cameraCenterPoint() {
-  const vp = $("mapViewport"), world = $("mapWorld");
-  if (!vp || !world) return { x: 50, y: 90 };
-  const ww = world.clientWidth * camScale, wh = world.clientHeight * camScale;
-  return {
-    x: Math.max(0, Math.min(100, (camX + vp.clientWidth / 2) / ww * 100)),
-    y: Math.max(0, Math.min(100, (camY + vp.clientHeight / 2) / wh * 100))
-  };
+function scrollToCell(pos) {
+  animateCameraToPoint(worldPointForPos(pos));
 }
-function zoneIndexAtPoint(pt) {
-  const y = pt.y;
-  if (y > BAND_TOP.desert / WORLD_H * 100) return 0;
-  if (y > BAND_TOP.mountains / WORLD_H * 100) return 1;
-  if (y > BAND_TOP.cave / WORLD_H * 100) return 2;
-  if (y > BAND_TOP.sea / WORLD_H * 100) return 3;
-  return 4;
-}
+
+/* Баннер зоны при входе в новую зону */
 let lastZoneAnnounced = -1, zoneBannerTimer = null;
-function announceZoneAtPoint(pt, force = false) {
-  if (!pt) return;
-  const idx = zoneIndexAtPoint(pt);
+function announceZoneIdx(idx, force = false) {
   if (idx === lastZoneAnnounced && !force) return;
   lastZoneAnnounced = idx;
   const b = $("zoneBanner");
@@ -1034,190 +2735,41 @@ function announceZoneAtPoint(pt, force = false) {
   clearTimeout(zoneBannerTimer);
   zoneBannerTimer = setTimeout(() => b.classList.remove("show"), 2400);
 }
-
-/* Походка каждого персонажа: шаг (px мира на покачивание), амплитуда, скорость (px мира/с) */
-const GAITS = {
-  ork:     { stride: 88, bob: 6,   rock: 3.2, speed: 470 },
-  elf:     { stride: 78, bob: 4.5, rock: 2.2, speed: 520 },
-  fairy:   { stride: 70, bob: 5,   rock: 1.8, speed: 540, hover: true },
-  mermaid: { stride: 90, bob: 6,   rock: 4,   speed: 500, glide: true }
-};
-
-function createWalkerToken(player) {
-  const layer = $("tokensLayer");
-  if (!layer) return null;
-  const el = document.createElement("span");
-  el.className = "token3d walker-token walking";
-  el.title = `${player.name} — ${player.char.name}`;
-  el.style.setProperty("--ring", player.color);
-  el.innerHTML =
-    `<span class="token-nameplate" style="background:${player.color}">${escapeHtml(player.name)}</span>` +
-    `<span class="token-shadow"></span>` +
-    `<span class="fig-wrap" style="--face:${player.facing || 1};border-bottom:4px solid ${player.color}">` +
-    `<span class="walker-body"><img class="token-cutout" src="images/characters/${player.charId}-cutout.png" alt=""></span></span>`;
-  const img = el.querySelector("img");
-  if (img) img.onerror = () => { el.querySelector(".fig-wrap").innerHTML = CHAR_SVG[player.charId]; };
-  layer.appendChild(el);
-  return el;
+function announceZoneAtPoint(pt, force = false) {
+  if (!pt) return;
+  announceZoneIdx(zoneIndexAtY(pt.y), force);
 }
 
-function placeWalker(el, pt) {
-  el.style.left = pt.x + "%";
-  el.style.top = pt.y + "%";
-  el.style.setProperty("--ws", depthScaleByY(pt.y).toFixed(2));
+/* ================= ЦЕЛЬ ХОДА: дойти до камня самому ================= */
+let pendingQuest = null;
+function setPendingQuest(player, pos, kind = "move", resolveCb = null) {
+  pendingQuest = { player, pos, kind, resolve: resolveCb };
+  tapTarget = null;
 }
-
-/* Пыль из-под ног / магические искры / пузырьки — по типу персонажа */
-function spawnStepFx(player, pt) {
-  const layer = $("tokensLayer");
-  if (!layer) return;
-  const isFairy = player.charId === "fairy";
-  const isMermaid = player.charId === "mermaid";
-  const fx = document.createElement("span");
-  if (isFairy || isMermaid) {
-    fx.className = "sparkle";
-    fx.style.background = isFairy
-      ? "radial-gradient(circle,#fff,#ffd97a 38%,transparent 72%)"
-      : "radial-gradient(circle,#fff,#8fe8ff 38%,transparent 72%)";
-  } else {
-    fx.className = "dust-puff";
-    fx.style.setProperty("--dx", ((Math.random() * 26 - 13) | 0) + "px");
-  }
-  fx.style.left = pt.x + "%";
-  fx.style.top = pt.y + "%";
-  layer.appendChild(fx);
-  setTimeout(() => fx.remove(), 750);
+function awaitManualArrival(player, pos) {
+  return new Promise(res => setPendingQuest(player, pos, "trap", res));
 }
-
-function spawnArrivalRing(pt, color) {
-  const layer = $("tokensLayer");
-  if (!layer) return;
-  const ring = document.createElement("span");
-  ring.className = "arrival-ring";
-  ring.style.left = pt.x + "%";
-  ring.style.top = pt.y + "%";
-  ring.style.borderColor = color;
-  layer.appendChild(ring);
-  setTimeout(() => ring.remove(), 900);
-}
-
-/* Живая ходьба: персонаж идёт непрерывным маршрутом по клеткам с постоянной
-   скоростью (без остановок на каждой клетке), тело покачивается в такт шагам,
-   тень дышит, из-под ног — пыль/искры, камера плавно следует за ним. */
-async function animateMove(player, targetPos) {
-  const fromPos = player.pos;
-  const dir = targetPos >= fromPos ? 1 : -1;
-  if (fromPos === targetPos) return;
-  player.walking = true;
-  renderTokens(); // прячем стоящую фишку — вместо неё идёт walker
-  const walker = createWalkerToken(player);
-  if (!walker) {
-    player.pos = targetPos;
-    player.walking = false;
-    renderAll();
-    return;
-  }
-  const gait = GAITS[player.charId] || GAITS.elf;
-  const speed = gait.speed * (dir < 0 ? .85 : 1);
-
-  // Маршрут: все промежуточные клетки от начальной до целевой
-  const posList = [];
-  for (let pp = fromPos; ; pp += dir) {
-    posList.push(pp);
-    if (pp === targetPos) break;
-  }
-  const pts = posList.map(worldPointForPos);
-  const segLen = [], segEnd = [];
-  let total = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const dx = (pts[i].x - pts[i - 1].x) / 100 * 1248;
-    const dy = (pts[i].y - pts[i - 1].y) / 100 * WORLD_H;
-    const len = Math.hypot(dx, dy) || 1;
-    segLen.push(len);
-    total += len;
-    segEnd.push(total);
-  }
-
-  const bodyEl = walker.querySelector(".walker-body");
-  const shadowEl = walker.querySelector(".token-shadow");
-  const figEl = walker.querySelector(".fig-wrap");
-  placeWalker(walker, pts[0]);
-
-  await new Promise(resolve => {
-    let dist = 0, lastT = performance.now(), lastStep = -1, lastPos = fromPos;
-    function frame(now) {
-      const dt = Math.min(.05, (now - lastT) / 1000);
-      lastT = now;
-      dist += speed * dt;
-
-      // Текущий отрезок маршрута
-      let seg = segEnd.findIndex(e => dist <= e);
-      if (seg === -1) seg = segEnd.length - 1;
-      const segStart = seg === 0 ? 0 : segEnd[seg - 1];
-      const localT = segLen[seg] ? Math.max(0, Math.min(1, (dist - segStart) / segLen[seg])) : 1;
-      const a = pts[seg], b = pts[seg + 1];
-      const pt = { x: a.x + (b.x - a.x) * localT, y: a.y + (b.y - a.y) * localT };
-
-      // Направление взгляда/наклона — по отрезку
-      const dxPct = b.x - a.x;
-      if (Math.abs(dxPct) > 0.01) player.facing = dxPct < 0 ? -1 : 1;
-      if (figEl) figEl.style.setProperty("--face", player.facing);
-      const lean = dxPct > 0.05 ? 3.5 : dxPct < -0.05 ? -3.5 : 0;
-
-      // Пройденные клетки: обновляем позицию игрока и баннер зоны
-      const walkedPos = posList[Math.min(seg + (localT > .5 ? 1 : 0), posList.length - 1)];
-      if (walkedPos !== lastPos) {
-        lastPos = walkedPos;
-        player.pos = walkedPos;
-        renderStatus();
-      }
-      announceZoneAtPoint(pt);
-
-      placeWalker(walker, pt);
-      followCameraAt(pt);
-
-      // Походка: покачивание тела и дыхание тени в такт шагам
-      const zi = zoneIndexAtPoint(pt);
-      const gliding = gait.glide && zi === 3; // русалка в море скользит волной
-      const phase = dist / gait.stride * Math.PI;
-      let bob, rock;
-      if (gliding) {
-        bob = -4 - Math.sin(now * .006) * 5;
-        rock = Math.sin(now * .0042) * gait.rock;
-      } else if (gait.hover) { // фея парит и слегка подпрыгивает крыльями
-        bob = -10 - (0.5 + 0.5 * Math.sin(now * .02)) * 4;
-        rock = Math.sin(phase) * gait.rock;
-      } else {
-        bob = -Math.abs(Math.sin(phase)) * gait.bob;
-        rock = Math.sin(phase) * gait.rock;
-      }
-      if (bodyEl) bodyEl.style.transform = `translateY(${bob.toFixed(1)}px) rotate(${(rock + lean).toFixed(1)}deg)`;
-      if (shadowEl) {
-        const lift = Math.min(1, Math.abs(bob) / 16);
-        shadowEl.style.transform = `translateX(-50%) scaleX(${(1 - lift * .3).toFixed(2)})`;
-        shadowEl.style.opacity = (1 - lift * .35).toFixed(2);
-      }
-
-      // Шаги: звук и эффекты из-под ног
-      const stepIndex = Math.floor(dist / gait.stride);
-      if (stepIndex !== lastStep) {
-        lastStep = stepIndex;
-        if (!gliding) playStep(player);
-        spawnStepFx(player, pt);
-      }
-
-      if (dist >= total) { resolve(); return; }
-      requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
-  });
-
-  player.pos = targetPos;
-  spawnArrivalRing(worldPointForPos(targetPos), player.color);
-  walker.remove();
-  player.walking = false;
+function checkQuestArrival(p) {
+  if (!pendingQuest || pendingQuest.player !== p) return;
+  const q = pendingQuest;
+  const tp = worldPointForPos(q.pos);
+  const d = Math.hypot(tp.x - p.wx, tp.y - p.wy);
+  if (d >= 54) return;
+  pendingQuest = null;
+  spawnArrivalFx(tp, p.color);
+  tone(880, .14, "sine", .1);
+  tone(1318, .2, "sine", .09, .09);
+  p.pos = q.pos;
   renderAll();
-  announceZoneAtPoint(worldPointForPos(targetPos));
+  announceZoneAtPoint(tp);
+  if (q.kind === "trap") {
+    if (q.resolve) q.resolve();
+  } else {
+    (async () => {
+      await wait(520);
+      await resolveLanding(p);
+    })();
+  }
 }
 
 function advanceTurn() {
@@ -1235,11 +2787,15 @@ function advanceTurn() {
   }
   busy = false;
   $("rollBtn").disabled = false;
-  $("rollResult").textContent = `Ход игрока ${players[current].name}. Нажмите кубик!`;
+  $("rollResult").textContent = `Ход игрока ${players[current].name}. Идите куда хотите и нажмите кубик!`;
   renderAll();
-  // Камера фокусируется на месте текущего игрока
-  animateCameraToPoint(worldPointForPos(players[current].pos));
-  announceZoneAtPoint(worldPointForPos(players[current].pos));
+  // Камера плавно летит к физическому месту следующего игрока
+  const np = players[current];
+  if (np.wx !== undefined) {
+    camGoal = { x: np.wx, y: np.wy };
+    camMode = "goto";
+    announceZoneAtPoint({ x: np.wx, y: np.wy });
+  }
 }
 
 async function resolveLanding(player) {
@@ -1267,11 +2823,10 @@ async function resolveLanding(player) {
     const trap = traps.get(player.pos);
     addLog(`🪤 ${player.name} попал(а) в ловушку на клетке ${player.pos}! Откат на клетку ${trap.target}.`, "bad");
     $("rollResult").textContent = `🪤 Ловушка! ${player.name} откатывается на клетку ${trap.target}.`;
-    await wait(800);
-    await animateMove(player, trap.target);
+    $("rollResult").textContent = `🪤 Ловушка! ${player.name}, иди обратно к камню ${trap.target}!`;
+    await awaitManualArrival(player, trap.target);
     addLog(`↩️ ${player.name} теперь на клетке ${trap.target} (эффекты этой клетки не срабатывают).`, "");
-    scrollToCell(player.pos);
-    await wait(500);
+    await wait(450);
     advanceTurn();
     return;
   }
@@ -1310,10 +2865,6 @@ async function resolveLanding(player) {
   advanceTurn();
 }
 
-function scrollToCell(pos) {
-  animateCameraToPoint(worldPointForPos(pos));
-}
-
 $("rollBtn").addEventListener("click", async () => {
   if (busy || gameOver) return;
   busy = true;
@@ -1340,11 +2891,13 @@ $("rollBtn").addEventListener("click", async () => {
     $("rollResult").textContent = `↩️ Переброс! Отскок на клетку ${bounced}.`;
     target = bounced;
   }
-  await animateMove(player, target);
-  scrollToCell(player.pos);
-  renderAll();
-  await wait(350);
-  await resolveLanding(player);
+  setPendingQuest(player, target, "move");
+  const zoneT = getZone(target);
+  $("rollResult").textContent = target === 150
+    ? `🏆 Финиш близко! ${player.name}, идите к камню 150 — Пучине разврата!`
+    : `🎲 ${player.name}: выпало ${roll}. Дойдите до камня ${target} — ${zoneT.icon} ${zoneT.name}!`;
+  playGood();
+  // busy остаётся true: кубик заблокирован, пока игрок сам не дойдёт до камня
 });
 
 /* ================= СТАРТ / РЕСТАРТ ================= */
@@ -1366,19 +2919,26 @@ $("startBtn").addEventListener("click", () => {
     skipNext: false,
     lastTask: null,
     walking: false,
-    facing: 1
+    facing: 1,
+    wx: WORLD_W / 2, wy: 4960,
+    _phase: 0, _moveAmt: 0, _face: 1, _dirX: 0, _dirY: 1,
+    _stepAcc: 0, _trailAcc: 0, _seed: 0
   }));
   current = 0;
   gameOver = false;
   busy = false;
   generateTraps();
   buildBoard();
+  players.forEach((p, i) => {
+    const sp = spawnPointFor(i);
+    p.wx = sp.x; p.wy = sp.y; p._seed = i * 1.73;
+  });
   $("setupScreen").classList.add("hidden");
   $("gameScreen").classList.remove("hidden");
   const gameLogEl = $("gameLog"); if (gameLogEl) gameLogEl.innerHTML = "";
   setDice(6);
   $("rollBtn").disabled = false;
-  $("rollResult").textContent = `Ход игрока ${players[0].name}. Нажмите кубик!`;
+  $("rollResult").textContent = `Ход игрока ${players[0].name}. Осмотритесь в мире и нажмите кубик!`;
   renderAll();
   setCameraToPoint(worldPointForPos(1));
   announceZoneAtPoint(worldPointForPos(1), true);
@@ -1426,60 +2986,34 @@ function initAgeConfirm() {
 initAgeConfirm();
 
 window.addEventListener("resize", () => {
+  resizeCanvasWorld();
   if (players.length && !$("gameScreen").classList.contains("hidden")) {
-    setCameraToPoint(worldPointForPos(players[current].pos));
+    const p = players[current];
+    if (p && p.wx !== undefined && camMode === "follow") setCameraToPoint({ x: p.wx, y: p.wy });
   }
 });
 
-/* ================= РЕДАКТОР РАСПОЛОЖЕНИЯ КЛЕТОК ================= */
+/* ================= РЕДАКТОР РАСПОЛОЖЕНИЯ КАМНЕЙ В МИРЕ ================= */
 let editMode = false, editNext = 1, editHistory = [];
 
 function saveCustomPoints() {
   try { localStorage.setItem(CELLS_KEY, JSON.stringify(customPoints)); } catch (_) {}
 }
-
-function applyCellPosition(pos) {
-  const cell = document.querySelector(`.path-cell[data-pos="${pos}"]`);
-  if (!cell) return;
-  const pt = CELL_POINTS[pos - 1];
-  if (!pt) return;
-  cell.style.left = pt[0] + "%";
-  cell.style.top = pt[1] + "%";
-  cell.style.setProperty("--s", depthScaleByY(pt[1]).toFixed(2));
-  [pos - 1, pos, pos + 1].forEach(p => {
-    if (p < 1 || p > 150) return;
-    const c = document.querySelector(`.path-cell[data-pos="${p}"]`);
-    if (!c) return;
-    const prev = CELL_POINTS[Math.max(0, p - 2)], next = CELL_POINTS[Math.min(149, p)];
-    const ang = Math.atan2(next[1] - prev[1], (next[0] - prev[0]) * 1.85) * 180 / Math.PI;
-    c.style.setProperty("--rot", Math.max(-18, Math.min(18, ang)).toFixed(1) + "deg");
-  });
-}
-function applyAllCellPositions() { for (let p = 1; p <= 150; p++) applyCellPosition(p); }
-
-function clientToWorldPercent(clientX, clientY) {
-  const world = $("mapWorld");
-  if (!world) return null;
-  const r = world.getBoundingClientRect();
-  return {
-    x: Math.max(1, Math.min(99, (clientX - r.left) / r.width * 100)),
-    y: Math.max(1, Math.min(99, (clientY - r.top) / r.height * 100))
-  };
-}
+function applyCellPosition(pos) { /* камни рисует канвас из CELL_POINTS каждый кадр */ }
+function applyAllCellPositions() { /* то же */ }
 
 function updateEditHint() {
   const h = $("editHint");
   if (h) h.textContent = editNext > 150
-    ? "Все 150 клеток расставлены ✓ Нажмите «Готово»."
-    : `Кликните по карте: ставим клетку №${editNext} из 150. Ошибка — кнопка «Отменить».`;
+    ? "Все 150 камней расставлены ✓ Нажмите «Готово»."
+    : `Кликайте по миру: ставим камень №${editNext} из 150. Ошибка — кнопка «Отменить».`;
   const g = $("editGhost");
   if (g) g.textContent = editNext > 150 ? "✓" : editNext;
 }
-
 function setEditMode(on) {
   editMode = on;
   $("mapEditorBar").classList.toggle("hidden", !on);
-  $("editMapBtn").textContent = on ? "✏️ Редактирование..." : "✏️ Клетки на карте";
+  $("editMapBtn").textContent = on ? "✏️ Редактирование..." : "✏️ Камни на карте";
   const ghost = $("editGhost");
   if (ghost) ghost.classList.toggle("hidden", !on);
   if (on) {
@@ -1487,40 +3021,50 @@ function setEditMode(on) {
     editHistory = [];
     updateEditHint();
     $("rollBtn").disabled = true;
-  } else if (!gameOver) {
-    $("rollBtn").disabled = false;
+    const pt = worldPointForPos(1);
+    camGoal = { x: pt.x, y: pt.y };
+    camMode = "goto";
+  } else {
+    // Мир перестраивается с учётом новых позиций камней
+    worldProps = genProps(CELL_POINTS);
+    worldCreatures = genCreatures(CELL_POINTS);
+    if (!gameOver && !pendingQuest) $("rollBtn").disabled = false;
   }
 }
-
+const pct2 = v => +v.toFixed(1);
 function placeCellAt(clientX, clientY) {
   if (editNext > 150 || busy) return;
-  const pt = clientToWorldPercent(clientX, clientY);
-  if (!pt) return;
+  const pt = clientToWorldPoint(clientX, clientY);
+  const wx = Math.max(60, Math.min(WORLD_W - 60, pt.x));
+  const wy = Math.max(60, Math.min(WORLD_H - 60, pt.y));
   const idx = editNext - 1;
-  editHistory.push({ idx, prev: CELL_POINTS[idx].slice(), prevCustom: customPoints[idx] ? customPoints[idx].slice() : null });
-  customPoints[idx] = [+pt.x.toFixed(1), +pt.y.toFixed(1)];
-  CELL_POINTS[idx] = customPoints[idx].slice();
+  editHistory.push({ idx, prev: CELL_POINTS[idx] ? CELL_POINTS[idx].slice() : null, prevCustom: customPoints[idx] ? customPoints[idx].slice() : null });
+  customPoints[idx] = [pct2(wx / WORLD_W * 100), pct2(wy / WORLD_H * 100)];
+  CELL_POINTS[idx] = [wx, wy];
   saveCustomPoints();
-  applyCellPosition(editNext);
-  renderTokens();
+  tone(660 + (editNext % 6) * 70, .06, "sine", .05);
   editNext++;
   updateEditHint();
 }
-
 function onMapPointerDown(e) {
-  if (!editMode) return;
-  e.preventDefault();
-  placeCellAt(e.clientX, e.clientY);
+  if (editMode) {
+    e.preventDefault();
+    placeCellAt(e.clientX, e.clientY);
+    return;
+  }
+  // Клик/тап по миру — идти туда
+  if (players.length && !modalIsOpen()) {
+    tapTarget = clientToWorldPoint(e.clientX, e.clientY);
+  }
 }
 function onMapPointerMove(e) {
   if (!editMode) return;
-  const pt = clientToWorldPercent(e.clientX, e.clientY);
-  const g = $("editGhost");
-  if (!g || !pt) return;
-  g.style.left = pt.x + "%";
-  g.style.top = pt.y + "%";
+  const panel = $("mapViewport"), g = $("editGhost");
+  if (!panel || !g) return;
+  const r = panel.getBoundingClientRect();
+  g.style.left = (e.clientX - r.left) + "px";
+  g.style.top = (e.clientY - r.top) + "px";
 }
-
 $("editMapBtn").addEventListener("click", () => {
   if (busy && !editMode) { alert("Дождитесь конца хода."); return; }
   setEditMode(!editMode);
@@ -1530,26 +3074,25 @@ $("editUndoBtn").addEventListener("click", () => {
   const last = editHistory.pop();
   if (!last) return;
   customPoints[last.idx] = last.prevCustom;
-  CELL_POINTS[last.idx] = last.prev;
+  if (last.prev) CELL_POINTS[last.idx] = last.prev;
   saveCustomPoints();
-  applyCellPosition(last.idx + 1);
-  renderTokens();
   editNext = last.idx + 1;
   updateEditHint();
 });
 $("editResetBtn").addEventListener("click", () => {
-  if (!confirm("Сбросить все свои позиции клеток к исходным?")) return;
+  if (!confirm("Сбросить все свои позиции камней к исходным?")) return;
   customPoints = Array(150).fill(null);
-  CELL_POINTS = bigMapPath();
+  CELL_POINTS = defaultStoneWorld();
   editHistory = [];
   editNext = 1;
   saveCustomPoints();
-  applyAllCellPositions();
-  renderTokens();
   updateEditHint();
 });
 $("editExportBtn").addEventListener("click", () => {
-  const payload = { app: "igry-razuma", version: 1, points: CELL_POINTS.map(p => [+p[0].toFixed(1), +p[1].toFixed(1)]) };
+  const payload = {
+    app: "igry-razuma", version: 2,
+    points: CELL_POINTS.map(p => [pct2(p[0] / WORLD_W * 100), pct2(p[1] / WORLD_H * 100)])
+  };
   const blob = new Blob([JSON.stringify(payload, null, 1)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -1564,17 +3107,15 @@ $("editImportInput").addEventListener("change", async e => {
     const data = JSON.parse(await file.text());
     const arr = Array.isArray(data) ? data : data.points;
     if (!Array.isArray(arr) || arr.length !== 150) throw new Error("нужен массив из 150 точек");
-    const pts = arr.map(p => {
+    const pcts = arr.map(p => {
       if (!Array.isArray(p) || p.length < 2 || !isFinite(p[0]) || !isFinite(p[1])) throw new Error("неверная точка в файле");
       return [Math.max(0, Math.min(100, +p[0])), Math.max(0, Math.min(100, +p[1]))];
     });
-    customPoints = pts.map(p => p.slice());
-    CELL_POINTS = pts.map(p => p.slice());
+    customPoints = pcts.map(p => p.slice());
+    CELL_POINTS = pcts.map(p => [p[0] / 100 * WORLD_W, p[1] / 100 * WORLD_H]);
     editHistory = [];
     editNext = 151;
     saveCustomPoints();
-    applyAllCellPositions();
-    renderTokens();
     updateEditHint();
   } catch (err) {
     alert("Не удалось импортировать: " + err.message);
@@ -1583,7 +3124,10 @@ $("editImportInput").addEventListener("change", async e => {
 });
 document.querySelectorAll(".edit-jump").forEach(btn => {
   btn.addEventListener("click", () => {
-    const top = BAND_TOP[btn.dataset.zone];
-    if (top !== undefined) animateCameraToPoint({ x: 50, y: (top + 416) / WORLD_H * 100 });
+    const zi = ZONES.findIndex(z => z.taskKey === btn.dataset.zone);
+    if (zi < 0) return;
+    const pt = { x: WORLD_W / 2, y: ZONE_TOP(zi) + ZONE_H / 2 };
+    camGoal = pt;
+    camMode = "goto";
   });
 });
