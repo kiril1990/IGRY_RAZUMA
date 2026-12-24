@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Игры разума — настольная ходилка 18+</title>
-  <link rel="stylesheet" href="style.css?v=20261223-10">
+  <link rel="stylesheet" href="style.css?v=20261223-11">
 </head>
 <body>
   <div class="bg-orbs" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div>
@@ -92,10 +92,27 @@
         </div>
 
         <div class="game-controls">
+          <button id="editMapBtn" class="ghost-btn">✏️ Клетки на карте</button>
           <button id="soundBtn" class="ghost-btn">🔊 Звук: вкл</button>
           <button id="rulesBtn" class="ghost-btn">📜 Правила</button>
           <button id="restartBtn" class="ghost-btn danger">↺ Новая игра</button>
         </div>
+      </div>
+
+      <div id="mapEditorBar" class="map-editor hidden">
+        <span id="editHint" class="edit-hint">Кликайте по карте — клетки ставятся по порядку.</span>
+        <span class="edit-jumps">
+          <button type="button" class="ghost-btn edit-jump" data-zone="desert">🏜️ Пустыня</button>
+          <button type="button" class="ghost-btn edit-jump" data-zone="mountains">🏔️ Горы</button>
+          <button type="button" class="ghost-btn edit-jump" data-zone="cave">🔥 Пещера</button>
+          <button type="button" class="ghost-btn edit-jump" data-zone="sea">🌊 Море</button>
+          <button type="button" class="ghost-btn edit-jump" data-zone="abyss">🌀 Бездна</button>
+        </span>
+        <button type="button" id="editUndoBtn" class="ghost-btn">↩ Отменить</button>
+        <button type="button" id="editResetBtn" class="ghost-btn">Сбросить всё</button>
+        <button type="button" id="editExportBtn" class="ghost-btn">⬇ Экспорт JSON</button>
+        <label class="ghost-btn edit-import-label">⬆ Импорт JSON<input type="file" id="editImportInput" accept="application/json,.json" hidden></label>
+        <button type="button" id="editDoneBtn" class="primary-btn">Готово ✓</button>
       </div>
 
       <div id="playersStatus" class="players-status"></div>
@@ -165,6 +182,6 @@
 
   <footer class="footer">Игры разума • 18+ • играйте по согласию и с уважением друг к другу</footer>
 
-  <script src="game.js?v=20261223-10"></script>
+  <script src="game.js?v=20261223-11"></script>
 </body>
 </html>

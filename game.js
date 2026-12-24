@@ -238,6 +238,18 @@ let players = [];
 let current = 0;
 let traps = new Map(); // pos -> {target, back}
 let CELL_POINTS = [];
+const CELLS_KEY = "igryRazumaCellPointsV1";
+function loadCustomPoints() {
+  try {
+    const raw = localStorage.getItem(CELLS_KEY);
+    if (!raw) return Array(150).fill(null);
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr) || arr.length !== 150) return Array(150).fill(null);
+    return arr.map(p => (Array.isArray(p) && p.length >= 2 && isFinite(p[0]) && isFinite(p[1]))
+      ? [Math.max(0, Math.min(100, +p[0])), Math.max(0, Math.min(100, +p[1]))] : null);
+  } catch (_) { return Array(150).fill(null); }
+}
+let customPoints = loadCustomPoints();
 const START_PT = [3, 96];
 let busy = false;
 let gameOver = false;
@@ -487,6 +499,7 @@ function buildBoard() {
   board.innerHTML = "";
   const SVGNS = "http://www.w3.org/2000/svg";
   const pts = bigMapPath();
+  pts.forEach((pt, i) => { if (customPoints[i]) pts[i] = customPoints[i].slice(); });
 
   CELL_POINTS = pts;
   const panel = document.createElement("div");
@@ -538,6 +551,14 @@ function buildBoard() {
   layer.className = "tokens-layer";
   layer.id = "tokensLayer";
   inner.appendChild(layer);
+
+  const ghost = document.createElement("div");
+  ghost.className = "edit-ghost hidden";
+  ghost.id = "editGhost";
+  ghost.textContent = "1";
+  inner.appendChild(ghost);
+  panel.addEventListener("pointerdown", onMapPointerDown);
+  panel.addEventListener("pointermove", onMapPointerMove);
 }
 
 /* ================= РЕНДЕР ================= */
@@ -986,4 +1007,161 @@ window.addEventListener("resize", () => {
   if (players.length && !$("gameScreen").classList.contains("hidden")) {
     setCameraToPoint(worldPointForPos(players[current].pos));
   }
+});
+
+/* ================= РЕДАКТОР РАСПОЛОЖЕНИЯ КЛЕТОК ================= */
+let editMode = false, editNext = 1, editHistory = [];
+
+function saveCustomPoints() {
+  try { localStorage.setItem(CELLS_KEY, JSON.stringify(customPoints)); } catch (_) {}
+}
+
+function applyCellPosition(pos) {
+  const cell = document.querySelector(`.path-cell[data-pos="${pos}"]`);
+  if (!cell) return;
+  const pt = CELL_POINTS[pos - 1];
+  if (!pt) return;
+  cell.style.left = pt[0] + "%";
+  cell.style.top = pt[1] + "%";
+  cell.style.setProperty("--s", depthScaleByY(pt[1]).toFixed(2));
+  [pos - 1, pos, pos + 1].forEach(p => {
+    if (p < 1 || p > 150) return;
+    const c = document.querySelector(`.path-cell[data-pos="${p}"]`);
+    if (!c) return;
+    const prev = CELL_POINTS[Math.max(0, p - 2)], next = CELL_POINTS[Math.min(149, p)];
+    const ang = Math.atan2(next[1] - prev[1], (next[0] - prev[0]) * 1.85) * 180 / Math.PI;
+    c.style.setProperty("--rot", Math.max(-18, Math.min(18, ang)).toFixed(1) + "deg");
+  });
+}
+function applyAllCellPositions() { for (let p = 1; p <= 150; p++) applyCellPosition(p); }
+
+function clientToWorldPercent(clientX, clientY) {
+  const world = $("mapWorld");
+  if (!world) return null;
+  const r = world.getBoundingClientRect();
+  return {
+    x: Math.max(1, Math.min(99, (clientX - r.left) / r.width * 100)),
+    y: Math.max(1, Math.min(99, (clientY - r.top) / r.height * 100))
+  };
+}
+
+function updateEditHint() {
+  const h = $("editHint");
+  if (h) h.textContent = editNext > 150
+    ? "Все 150 клеток расставлены ✓ Нажмите «Готово»."
+    : `Кликните по карте: ставим клетку №${editNext} из 150. Ошибка — кнопка «Отменить».`;
+  const g = $("editGhost");
+  if (g) g.textContent = editNext > 150 ? "✓" : editNext;
+}
+
+function setEditMode(on) {
+  editMode = on;
+  $("mapEditorBar").classList.toggle("hidden", !on);
+  $("editMapBtn").textContent = on ? "✏️ Редактирование..." : "✏️ Клетки на карте";
+  const ghost = $("editGhost");
+  if (ghost) ghost.classList.toggle("hidden", !on);
+  if (on) {
+    editNext = 1;
+    editHistory = [];
+    updateEditHint();
+    $("rollBtn").disabled = true;
+  } else if (!gameOver) {
+    $("rollBtn").disabled = false;
+  }
+}
+
+function placeCellAt(clientX, clientY) {
+  if (editNext > 150 || busy) return;
+  const pt = clientToWorldPercent(clientX, clientY);
+  if (!pt) return;
+  const idx = editNext - 1;
+  editHistory.push({ idx, prev: CELL_POINTS[idx].slice(), prevCustom: customPoints[idx] ? customPoints[idx].slice() : null });
+  customPoints[idx] = [+pt.x.toFixed(1), +pt.y.toFixed(1)];
+  CELL_POINTS[idx] = customPoints[idx].slice();
+  saveCustomPoints();
+  applyCellPosition(editNext);
+  renderTokens();
+  editNext++;
+  updateEditHint();
+}
+
+function onMapPointerDown(e) {
+  if (!editMode) return;
+  e.preventDefault();
+  placeCellAt(e.clientX, e.clientY);
+}
+function onMapPointerMove(e) {
+  if (!editMode) return;
+  const pt = clientToWorldPercent(e.clientX, e.clientY);
+  const g = $("editGhost");
+  if (!g || !pt) return;
+  g.style.left = pt.x + "%";
+  g.style.top = pt.y + "%";
+}
+
+$("editMapBtn").addEventListener("click", () => {
+  if (busy && !editMode) { alert("Дождитесь конца хода."); return; }
+  setEditMode(!editMode);
+});
+$("editDoneBtn").addEventListener("click", () => setEditMode(false));
+$("editUndoBtn").addEventListener("click", () => {
+  const last = editHistory.pop();
+  if (!last) return;
+  customPoints[last.idx] = last.prevCustom;
+  CELL_POINTS[last.idx] = last.prev;
+  saveCustomPoints();
+  applyCellPosition(last.idx + 1);
+  renderTokens();
+  editNext = last.idx + 1;
+  updateEditHint();
+});
+$("editResetBtn").addEventListener("click", () => {
+  if (!confirm("Сбросить все свои позиции клеток к исходным?")) return;
+  customPoints = Array(150).fill(null);
+  CELL_POINTS = bigMapPath();
+  editHistory = [];
+  editNext = 1;
+  saveCustomPoints();
+  applyAllCellPositions();
+  renderTokens();
+  updateEditHint();
+});
+$("editExportBtn").addEventListener("click", () => {
+  const payload = { app: "igry-razuma", version: 1, points: CELL_POINTS.map(p => [+p[0].toFixed(1), +p[1].toFixed(1)]) };
+  const blob = new Blob([JSON.stringify(payload, null, 1)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "cells-layout.json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 500);
+});
+$("editImportInput").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    const arr = Array.isArray(data) ? data : data.points;
+    if (!Array.isArray(arr) || arr.length !== 150) throw new Error("нужен массив из 150 точек");
+    const pts = arr.map(p => {
+      if (!Array.isArray(p) || p.length < 2 || !isFinite(p[0]) || !isFinite(p[1])) throw new Error("неверная точка в файле");
+      return [Math.max(0, Math.min(100, +p[0])), Math.max(0, Math.min(100, +p[1]))];
+    });
+    customPoints = pts.map(p => p.slice());
+    CELL_POINTS = pts.map(p => p.slice());
+    editHistory = [];
+    editNext = 151;
+    saveCustomPoints();
+    applyAllCellPositions();
+    renderTokens();
+    updateEditHint();
+  } catch (err) {
+    alert("Не удалось импортировать: " + err.message);
+  }
+  e.target.value = "";
+});
+document.querySelectorAll(".edit-jump").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const top = BAND_TOP[btn.dataset.zone];
+    if (top !== undefined) animateCameraToPoint({ x: 50, y: (top + 416) / WORLD_H * 100 });
+  });
 });
