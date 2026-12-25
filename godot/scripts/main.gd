@@ -39,16 +39,11 @@ var rng := RandomNumberGenerator.new()
 var props: Array = []
 var creatures: Array = []
 var solid_circles: Array = []
-var zone_textures: Array = []
-# Вертикальный фокус кадрирования картин зон (0 — верх картины, 1 — низ):
-# подобрано так, чтобы в кадр попадали солнце/пики/пещеры и передний план.
-var zone_focus := [0.48, 0.38, 0.30, 0.34, 0.44]
 
 
 func _ready() -> void:
 	rng.randomize()
 	font = ThemeDB.fallback_font
-	_load_zone_textures()
 	_build_stones()
 	camp = _camp_point()
 	pyr = camp + Vector2(0, -110)
@@ -389,52 +384,225 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-func _load_zone_textures() -> void:
-	zone_textures.clear()
-	var names := ["desert", "mountains", "cave", "sea", "abyss"]
-	for zn in names:
-		var tex: Texture2D = load("res://assets/zones/%s.jpg" % zn)
-		zone_textures.append(tex)
+
+func _vgrad(rect: Rect2, c_top: Color, c_bot: Color, bands: int = 14) -> void:
+	for b in range(bands):
+		var f0: float = float(b) / float(bands)
+		var fh: float = rect.size.y / float(bands)
+		draw_rect(Rect2(rect.position.x, rect.position.y + fh * float(b), rect.size.x, fh + 1.0), c_top.lerp(c_bot, f0))
+
+
+func _wave_fill(base_y: float, amp: float, wavelength: float, phase: float, bottom_y: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	var x: float = -40.0
+	while x <= WORLD_W + 40.0:
+		var y: float = base_y + sin(x / wavelength * TAU + phase) * amp + sin(x / (wavelength * 0.37) + phase * 1.7) * amp * 0.35
+		pts.append(Vector2(x, y))
+		x += 60.0
+	pts.append(Vector2(WORLD_W + 40.0, bottom_y))
+	pts.append(Vector2(-40.0, bottom_y))
+	draw_colored_polygon(pts, col)
+
+
+func _peak_range(base_y: float, min_h: float, max_h: float, seedv: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	var x: float = -40.0
+	pts.append(Vector2(x, base_y))
+	var i: int = 0
+	while x <= WORLD_W + 40.0:
+		var hh: float = min_h + _hash01(seedv + float(i) * 3.71) * (max_h - min_h)
+		pts.append(Vector2(x, base_y - hh))
+		x += 150.0
+		i += 1
+	pts.append(Vector2(WORLD_W + 40.0, base_y))
+	draw_colored_polygon(pts, col)
+
+
+func _sun_glow(c: Vector2, r: float) -> void:
+	for i in range(4):
+		var rr: float = r * (1.0 + float(i) * 0.55)
+		draw_circle(c, rr, Color(1.0, 0.82, 0.45, 0.10 - float(i) * 0.02))
+	draw_circle(c, r, Color(1.0, 0.95, 0.75, 0.95))
+
+
+func _clouds(top_y: float, height: float, col: Color, count: int, seedv: float, t: float, speed: float) -> void:
+	for i in range(count):
+		var h1: float = _hash01(seedv + float(i) * 3.3)
+		var h2: float = _hash01(seedv + float(i) * 7.9 + 20.0)
+		var h3: float = _hash01(seedv + float(i) * 1.9 + 50.0)
+		var cx: float = fposmod(h1 * (WORLD_W + 400.0) + t * speed * (0.6 + h2 * 0.7), WORLD_W + 400.0) - 200.0
+		var cy: float = top_y + h2 * height
+		var cw: float = 90.0 + h3 * 170.0
+		_ellipse(Vector2(cx, cy), cw, cw * 0.22, col)
+		_ellipse(Vector2(cx + cw * 0.4, cy + 6.0), cw * 0.62, cw * 0.18, col)
+
+
+func _paint_desert(t: float) -> void:
+	var top: float = zone_top(0)
+	_vgrad(Rect2(0, top, WORLD_W, 300), Color("#6b4a7a"), Color("#f7b955"))
+	_sun_glow(Vector2(1720, top + 150), 40.0)
+	_clouds(top + 30.0, 150.0, Color(1.0, 0.62, 0.45, 0.30), 7, 101.0, t, 7.0)
+	_peak_range(top + 330, 70.0, 170.0, 77.0, Color(0.48, 0.36, 0.5, 0.85))
+	_vgrad(Rect2(0, top + 260, WORLD_W, ZONE_H - 260), Color("#eebd7d"), Color("#d09a52"))
+	_wave_fill(top + 310, 22.0, 1100.0, 0.7, top + 450, Color("#f2cd8d"))
+	_wave_fill(top + 450, 30.0, 900.0, 2.1, top + 620, Color("#eab96d"))
+	_wave_fill(top + 620, 34.0, 800.0, 4.0, top + ZONE_H, Color("#dda558"))
+	for i in range(36):
+		var h1: float = _hash01(500.0 + float(i) * 4.3)
+		var h2: float = _hash01(520.0 + float(i) * 8.1)
+		var h3: float = _hash01(540.0 + float(i) * 2.9)
+		var gcol: Color = Color(0.72, 0.5, 0.26, 0.10) if i % 2 == 0 else Color(1, 0.9, 0.65, 0.08)
+		_ellipse(Vector2(h1 * WORLD_W, top + 360.0 + h2 * 620.0), 30.0 + h3 * 70.0, 8.0 + h3 * 14.0, gcol)
+	_ellipse(Vector2(1180, top + 640), 470.0, 108.0, Color("#2e8fa3"))
+	_ellipse(Vector2(1120, top + 622), 360.0, 76.0, Color(0.4, 0.75, 0.8, 0.8))
+
+
+func _paint_mountains(t: float) -> void:
+	var top: float = zone_top(1)
+	_vgrad(Rect2(0, top, WORLD_W, 300), Color("#4a3566"), Color("#f08a7a"))
+	_sun_glow(Vector2(430, top + 185), 30.0)
+	_clouds(top + 25.0, 130.0, Color(1.0, 0.66, 0.62, 0.32), 7, 201.0, t, 5.0)
+	_peak_range(top + 340, 130.0, 270.0, 177.0, Color("#7a7fb0"))
+	for i in range(9):
+		var h1: float = _hash01(300.0 + float(i) * 5.1)
+		var h2: float = _hash01(310.0 + float(i) * 9.3)
+		var h3: float = _hash01(320.0 + float(i) * 2.7)
+		var px: float = -100.0 + h1 * (WORLD_W + 200.0)
+		var apex_y: float = top + 30.0 + h2 * 150.0
+		var half_w: float = 170.0 + h3 * 240.0
+		var base_y: float = top + 370.0
+		_poly([Vector2(px - half_w, base_y), Vector2(px, apex_y), Vector2(px + half_w, base_y)], Color("#4e587f"))
+		var cap_h: float = (base_y - apex_y) * 0.36
+		_poly([Vector2(px - half_w * 0.36, apex_y + cap_h), Vector2(px, apex_y), Vector2(px + half_w * 0.36, apex_y + cap_h)], Color(0.95, 0.97, 1.0, 0.95))
+	_vgrad(Rect2(0, top + 320, WORLD_W, ZONE_H - 320), Color("#7d7fa3"), Color("#46455f"))
+	for i in range(30):
+		var h1b: float = _hash01(600.0 + float(i) * 4.7)
+		var h2b: float = _hash01(620.0 + float(i) * 8.3)
+		var h3b: float = _hash01(640.0 + float(i) * 3.1)
+		var scol: Color = Color(0.95, 0.96, 1.0, 0.10) if i % 3 == 0 else Color(0.2, 0.2, 0.3, 0.12)
+		_ellipse(Vector2(h1b * WORLD_W, top + 400.0 + h2b * 560.0), 26.0 + h3b * 60.0, 7.0 + h3b * 12.0, scol)
+	_ellipse(Vector2(560, top + 640), 370.0, 92.0, Color("#5468a8"))
+	_ellipse(Vector2(520, top + 624), 260.0, 62.0, Color(0.62, 0.68, 0.9, 0.75))
+
+
+func _paint_cave(t: float) -> void:
+	var top: float = zone_top(2)
+	_vgrad(Rect2(0, top, WORLD_W, ZONE_H), Color("#241a2e"), Color("#3d2c4a"))
+	_ellipse(Vector2(450, top + 520), 270.0, 310.0, Color(1.0, 0.62, 0.25, 0.10))
+	_ellipse(Vector2(1950, top + 500), 270.0, 310.0, Color(1.0, 0.62, 0.25, 0.09))
+	_ellipse(Vector2(1200, top + 560), 540.0, 330.0, Color(0.45, 0.5, 1.0, 0.10))
+	for i in range(30):
+		var h1: float = _hash01(700.0 + float(i) * 4.9)
+		var h2: float = _hash01(720.0 + float(i) * 8.7)
+		var h3: float = _hash01(740.0 + float(i) * 3.3)
+		_ellipse(Vector2(h1 * WORLD_W, top + 500.0 + h2 * 440.0), 30.0 + h3 * 80.0, 8.0 + h3 * 16.0, Color(0.12, 0.09, 0.16, 0.16))
+	_ellipse(Vector2(1200, top + 680), 630.0, 175.0, Color("#2c3f8f"))
+	_ellipse(Vector2(1140, top + 656), 470.0, 128.0, Color(0.42, 0.5, 0.9, 0.8))
+	for i in range(26):
+		var hx: float = _hash01(800.0 + float(i) * 6.1) * WORLD_W
+		var hl: float = 70.0 + _hash01(820.0 + float(i) * 9.7) * 200.0
+		var hw: float = 15.0 + _hash01(840.0 + float(i) * 3.9) * 30.0
+		var hcol: Color = Color("#3c2c4c").lerp(Color("#715c8c"), _hash01(860.0 + float(i) * 5.3))
+		_poly([Vector2(hx - hw, top - 6.0), Vector2(hx + hw, top - 6.0), Vector2(hx, top + hl)], hcol)
+
+
+func _paint_sea(t: float) -> void:
+	var top: float = zone_top(3)
+	_vgrad(Rect2(0, top, WORLD_W, 330), Color("#4a6fb5"), Color("#ffb35c"))
+	_sun_glow(Vector2(1900, top + 205), 38.0)
+	_clouds(top + 30.0, 150.0, Color(1.0, 0.7, 0.5, 0.30), 7, 401.0, t, 6.0)
+	_peak_range(top + 335, 25.0, 80.0, 477.0, Color(0.48, 0.42, 0.56, 0.9))
+	var sea_pts := PackedVector2Array()
+	sea_pts.append(Vector2(-40, top + 330))
+	sea_pts.append(Vector2(WORLD_W + 40.0, top + 330))
+	var xs: float = WORLD_W + 40.0
+	while xs >= -40.0:
+		sea_pts.append(Vector2(xs, shore_y(xs)))
+		xs -= 60.0
+	draw_colored_polygon(sea_pts, Color("#1893ad"))
+	for i in range(14):
+		var wy: float = top + 365.0 + float(i) * 26.0
+		for j in range(6):
+			var h1: float = _hash01(900.0 + float(i) * 13.0 + float(j) * 3.7)
+			var wx: float = -40.0 + h1 * (WORLD_W + 80.0) + fposmod(t * 14.0, 240.0)
+			if wx > WORLD_W - 60.0:
+				wx -= WORLD_W + 80.0
+			_thick_line(Vector2(wx, wy + sin(wx * 0.02 + t * 1.5) * 3.0), Vector2(wx + 70.0, wy + sin((wx + 70.0) * 0.02 + t * 1.5) * 3.0), 2.2, Color(1, 1, 1, 0.20))
+	var shore_lim: float = shore_y(1900.0) - 14.0
+	var ry: float = top + 350.0
+	var ri: int = 0
+	while ry < shore_lim:
+		var rh: float = _hash01(950.0 + float(ri) * 4.1)
+		var rlen: float = 50.0 + rh * 150.0
+		_thick_line(Vector2(1900.0 - rlen * 0.5, ry), Vector2(1900.0 + rlen * 0.5, ry), 2.6, Color(1.0, 0.9, 0.6, 0.38 - rh * 0.16))
+		ry += 24.0
+		ri += 1
+	var beach_pts := PackedVector2Array()
+	var xb: float = -40.0
+	while xb <= WORLD_W + 40.0:
+		beach_pts.append(Vector2(xb, shore_y(xb)))
+		xb += 60.0
+	beach_pts.append(Vector2(WORLD_W + 40.0, top + ZONE_H))
+	beach_pts.append(Vector2(-40.0, top + ZONE_H))
+	draw_colored_polygon(beach_pts, Color("#ecc98f"))
+	var xf: float = -40.0
+	var prev_f: Vector2 = Vector2(xf, shore_y(xf) + sin(t * 1.5 + xf * 0.02) * 3.0)
+	while xf <= WORLD_W + 40.0:
+		var pf: Vector2 = Vector2(xf, shore_y(xf) + sin(t * 1.5 + xf * 0.02) * 3.0)
+		_thick_line(prev_f, pf, 5.0, Color(1, 1, 1, 0.45))
+		prev_f = pf
+		xf += 60.0
+
+
+func _paint_abyss(t: float) -> void:
+	var top: float = zone_top(4)
+	_vgrad(Rect2(0, top, WORLD_W, ZONE_H), Color("#160a33"), Color("#32135c"))
+	for i in range(8):
+		var h1: float = _hash01(1100.0 + float(i) * 6.3)
+		var h2: float = _hash01(1120.0 + float(i) * 9.9)
+		var h3: float = _hash01(1140.0 + float(i) * 3.7)
+		var ncol: Color = Color(0.9, 0.45, 0.85, 0.10) if i % 2 == 0 else Color(0.45, 0.5, 1.0, 0.10)
+		_ellipse(Vector2(h1 * WORLD_W, top + 80.0 + h2 * 700.0), 280.0 + h3 * 260.0, 70.0 + h3 * 80.0, ncol)
+	for i in range(80):
+		var sx: float = _hash01(1200.0 + float(i) * 4.3) * WORLD_W
+		var sy: float = top + _hash01(1220.0 + float(i) * 8.9) * ZONE_H
+		var sr: float = 0.9 + _hash01(1240.0 + float(i) * 2.9) * 1.5
+		var sa: float = 0.25 + 0.65 * absf(sin(t * (1.0 + sr) + float(i) * 1.3))
+		draw_circle(Vector2(sx, sy), sr, Color(1, 1, 1, sa))
+	var vc := Vector2(1220, top + 845)
+	for ring in range(5):
+		var rr: float = 90.0 + float(ring) * 68.0
+		var a0: float = t * 0.7 + float(ring) * 0.9
+		draw_arc(vc, rr, a0, a0 + 4.2, 36, Color(0.85, 0.6, 1.0, 0.34 - float(ring) * 0.045), 11.0 - float(ring) * 1.4)
+	_ellipse(vc, 120.0, 46.0, Color(0.75, 0.55, 1.0, 0.20))
+	var ic := Vector2(1200, top + 300)
+	_ellipse(ic, 440.0, 86.0, Color("#3d6b4c"))
+	_ellipse(ic + Vector2(-60, -16), 300.0, 60.0, Color("#4c8259"))
+	_poly([ic + Vector2(-400, 30), ic + Vector2(-180, 190), ic + Vector2(0, 300), ic + Vector2(190, 180), ic + Vector2(400, 26)], Color("#3a2a4c"))
+	for i in range(9):
+		var wx2: float = 1152.0 + float(i) * 12.0
+		_thick_line(Vector2(wx2, top + 500), Vector2(wx2 + sin(t * 3.0 + float(i)) * 4.0, top + 805), 3.0, Color(0.8, 0.85, 1.0, 0.5))
+	_ellipse(Vector2(1200, top + 812), 95.0, 22.0, Color(1, 1, 1, 0.45))
+	for i in range(3):
+		var tx: float = 980.0 + float(i) * 220.0
+		_thick_line(Vector2(tx, top + 252), Vector2(tx, top + 210), 8.0, Color("#2c1e3e"))
+		_ellipse(Vector2(tx, top + 196), 46.0, 34.0, Color("#5a3a6e"))
+		_ellipse(Vector2(tx - 26, top + 212), 30.0, 24.0, Color("#6e4a86"))
 
 
 func _draw_zone_background(zi: int) -> void:
-	var top: float = zone_top(zi)
-	var dest := Rect2(0, top, WORLD_W, ZONE_H)
-	var tex: Texture2D = null
-	if zi < zone_textures.size():
-		tex = zone_textures[zi]
-	if tex == null:
-		# Запасной вариант: прежний градиент зоны, если картинка не импортировалась.
-		var c0: Color = ZONE_COLORS[zi]
-		var c1: Color = c0.darkened(0.22)
-		if zi == 3:
-			c1 = Color("#2c7ea8")
-		var bands := 10
-		for b in range(bands):
-			var f: float = float(b) / float(bands)
-			draw_rect(Rect2(0, top + ZONE_H * f, WORLD_W, ZONE_H / float(bands) + 1.0),
-				c0.lerp(c1, f))
-		return
-	# Кадрирование «cover»: пропорции картины не искажаются, лишнее обрезается.
-	var sw: float = float(tex.get_width())
-	var sh: float = float(tex.get_height())
-	var dest_aspect: float = WORLD_W / ZONE_H
-	var src_aspect: float = sw / sh
-	var src_rect := Rect2(0, 0, sw, sh)
-	if src_aspect > dest_aspect:
-		var crop_w: float = sh * dest_aspect
-		src_rect = Rect2((sw - crop_w) * 0.5, 0, crop_w, sh)
-	else:
-		var crop_h: float = sw / dest_aspect
-		var focus: float = float(zone_focus[zi])
-		src_rect = Rect2(0, (sh - crop_h) * focus, sw, crop_h)
-	draw_texture_rect_region(tex, dest, src_rect)
-	# Мягкое затемнение у краёв зоны — картина «впечатывается» в мир и стыкуется с соседями.
-	for b in range(5):
-		var edge_a: float = 0.16 * (1.0 - float(b) / 5.0)
-		var bh: float = 14.0
-		draw_rect(Rect2(0, top + float(b) * bh, WORLD_W, bh + 1.0), Color(0, 0, 0, edge_a))
-		draw_rect(Rect2(0, top + ZONE_H - float(b + 1) * bh, WORLD_W, bh + 1.0), Color(0, 0, 0, edge_a))
+	var t: float = Time.get_ticks_msec() / 1000.0
+	match zi:
+		0:
+			_paint_desert(t)
+		1:
+			_paint_mountains(t)
+		2:
+			_paint_cave(t)
+		3:
+			_paint_sea(t)
+		_:
+			_paint_abyss(t)
 
 
 func _hash01(n: float) -> float:
@@ -481,11 +649,11 @@ func _draw_zone_seams(t: float) -> void:
 func _draw_zone_glints(t: float) -> void:
 	# Анимированные блики там, где на картинах вода и свечение.
 	var glints := [
-		[Rect2(650, zone_top(0) + 500, 1150, 150), Color(1, 0.9, 0.6, 0.8), 18, 11.0],
-		[Rect2(250, zone_top(1) + 500, 750, 170), Color(1, 0.75, 0.85, 0.75), 16, 23.0],
+		[Rect2(800, zone_top(0) + 560, 760, 170), Color(1, 0.9, 0.6, 0.8), 18, 11.0],
+		[Rect2(260, zone_top(1) + 570, 600, 150), Color(1, 0.75, 0.85, 0.75), 16, 23.0],
 		[Rect2(450, zone_top(2) + 480, 1500, 330), Color(0.75, 0.65, 1.0, 0.85), 26, 37.0],
 		[Rect2(150, zone_top(3) + 330, 2150, 380), Color(1, 0.95, 0.75, 0.8), 22, 53.0],
-		[Rect2(500, zone_top(4) + 430, 1400, 520), Color(0.9, 0.7, 1.0, 0.85), 26, 71.0],
+		[Rect2(720, zone_top(4) + 640, 1000, 340), Color(0.9, 0.7, 1.0, 0.85), 26, 71.0],
 	]
 	for g in glints:
 		var rect: Rect2 = g[0]
@@ -498,7 +666,7 @@ func _draw() -> void:
 	for zi in range(5):
 		_draw_zone_background(zi)
 	# Море: вода поверх картины моря (ниже горизонта, небо и солнце не закрашиваем) до линии берега
-	var top3: float = zone_top(3) + 300.0
+	var top3: float = zone_top(3) + 330.0
 	var pts := PackedVector2Array()
 	pts.append(Vector2(-40, top3))
 	pts.append(Vector2(WORLD_W + 40, top3))
@@ -506,7 +674,7 @@ func _draw() -> void:
 	while x >= -40.0:
 		pts.append(Vector2(x, shore_y(x) + sin(x * 0.02 + Time.get_ticks_msec() / 1000.0 * 1.5) * 3.0))
 		x -= 60.0
-	draw_colored_polygon(pts, Color(0.10, 0.45, 0.68, 0.42))
+	draw_colored_polygon(pts, Color(0.10, 0.45, 0.68, 0.20))
 	# Тропа лагерь -> камни
 	var t: float = Time.get_ticks_msec() / 1000.0
 	_draw_zone_seams(t)
@@ -623,6 +791,8 @@ func _add_prop(ptype: String, pos: Vector2, sc: float, rot: float, srng: RandomN
 			solid_r = 22.0
 		"stalagmite", "twistedtree":
 			solid_r = 24.0
+		"ruin":
+			solid_r = 26.0
 		"cactus", "palm":
 			solid_r = 18.0
 		"cabin":
@@ -641,6 +811,10 @@ func _build_scenery() -> void:
 	solid_circles.clear()
 	_add_prop("cabin", Vector2(430, zone_top(1) + 625), 1.05, 0.0, srng)
 	_add_prop("hut", Vector2(2254, shore_y(2254) + 304), 1.0, 0.0, srng)
+	_add_prop("sailboat", Vector2(1520, shore_y(1520) - 320), 1.1, 0.0, srng)
+	_add_prop("island", Vector2(430, zone_top(4) + 330), 0.95, 0.0, srng)
+	_add_prop("island", Vector2(1980, zone_top(4) + 260), 1.2, 0.0, srng)
+	_add_prop("island", Vector2(1720, zone_top(4) + 560), 0.8, 0.0, srng)
 	for si in [66, 74, 82, 88]:
 		var sp2: Vector2 = stones[si - 1]
 		for ang_i in range(8):
@@ -650,9 +824,9 @@ func _build_scenery() -> void:
 				_add_prop("brazier", cand, 1.0, 0.0, srng)
 				break
 	var zone_types := [
-		["cactus", "drybush", "rock", "grass", "flower"],
+		["cactus", "drybush", "rock", "grass", "flower", "ruin"],
 		["pine", "rock", "bush", "grass", "flower"],
-		["crystal", "stalagmite", "mushroom", "rock", "glowmushroom"],
+		["crystal", "stalagmite", "mushroom", "rock", "glowmushroom", "candles"],
 		["palm", "coral", "seaweed", "shell", "grass"],
 		["voidcrystal", "darkmushroom", "rock", "glowflower", "twistedtree"],
 	]
@@ -973,6 +1147,48 @@ func _draw_prop(pr, t: float) -> void:
 			var door2 := Rect2(pos + Vector2(-11, -26) * sc, Vector2(22, 34) * sc)
 			draw_rect(door2, Color(0.4, 0.28, 0.18))
 			draw_circle(pos + Vector2(-34, -30) * sc, 5.0 * sc, Color(1.0, 0.82, 0.42))
+		"ruin":
+			_ellipse(pos + Vector2(0, 8) * sc, 70.0 * sc, 14.0 * sc, Color(0, 0, 0, 0.22))
+			var heights := [86.0, 128.0, 64.0]
+			for ci in range(3):
+				var cx2: float = pos.x + (-52.0 + float(ci) * 52.0) * sc
+				var chh: float = float(heights[ci]) * sc
+				draw_rect(Rect2(cx2 - 11.0 * sc, pos.y - chh, 22.0 * sc, chh), Color(0.71, 0.6, 0.42))
+				draw_rect(Rect2(cx2 - 15.0 * sc, pos.y - chh - 12.0 * sc, 30.0 * sc, 12.0 * sc), Color(0.8, 0.69, 0.5))
+				draw_line(Vector2(cx2 - 6.0 * sc, pos.y - chh + 10.0 * sc), Vector2(cx2 - 6.0 * sc, pos.y - 6.0), Color(0.55, 0.45, 0.32), 2.0 * sc)
+				_poly([Vector2(cx2 - 11.0 * sc, pos.y - chh - 12.0 * sc), Vector2(cx2 + 4.0 * sc, pos.y - chh - 26.0 * sc), Vector2(cx2 + 15.0 * sc, pos.y - chh - 12.0 * sc)], Color(0.74, 0.62, 0.44))
+			var base_rect := Rect2(pos + Vector2(-72, -14) * sc, Vector2(144, 16) * sc)
+			draw_rect(base_rect, Color(0.62, 0.52, 0.38))
+		"sailboat":
+			var bob2: float = sin(t * 1.4 + sd) * 4.0
+			var bp2: Vector2 = pos + Vector2(sin(t * 0.23 + sd) * 26.0, bob2)
+			_ellipse(bp2 + Vector2(0, 26) * sc, 62.0 * sc, 10.0 * sc, Color(0, 0, 0, 0.18))
+			_thick_line(bp2, bp2 + Vector2(0, -72) * sc, 4.0 * sc, Color(0.4, 0.28, 0.16))
+			_poly([bp2 + Vector2(-4, -70) * sc, bp2 + Vector2(52, -8) * sc, bp2 + Vector2(-4, -8) * sc], Color(0.97, 0.94, 0.88, 0.96))
+			_poly([bp2 + Vector2(-4, -62) * sc, bp2 + Vector2(-44, -10) * sc, bp2 + Vector2(-4, -10) * sc], Color(0.93, 0.88, 0.8, 0.96))
+			var flag_tip: Vector2 = bp2 + Vector2(16.0 + sin(t * 6.0 + sd) * 3.0, -76.0) * sc
+			_poly([bp2 + Vector2(0, -72) * sc, flag_tip, bp2 + Vector2(0, -60) * sc], Color(0.95, 0.45, 0.55))
+			_poly([bp2 + Vector2(-58, 8) * sc, bp2 + Vector2(58, 8) * sc, bp2 + Vector2(40, 26) * sc, bp2 + Vector2(-40, 26) * sc], Color(0.52, 0.36, 0.22))
+			_poly([bp2 + Vector2(-58, 8) * sc, bp2 + Vector2(58, 8) * sc, bp2 + Vector2(52, 16) * sc, bp2 + Vector2(-52, 16) * sc], Color(0.65, 0.47, 0.3))
+		"island":
+			var bob3: float = sin(t * 0.8 + sd) * 6.0
+			var ip: Vector2 = pos + Vector2(0, bob3)
+			_ellipse(ip + Vector2(0, -70) * sc, 60.0 * sc, 12.0 * sc, Color(0.7, 0.5, 1.0, 0.10))
+			_poly([ip + Vector2(-66, -8) * sc, ip + Vector2(-30, 52) * sc, ip + Vector2(0, 78) * sc, ip + Vector2(34, 48) * sc, ip + Vector2(66, -8) * sc], Color(0.29, 0.23, 0.38))
+			_ellipse(ip + Vector2(0, -10) * sc, 70.0 * sc, 20.0 * sc, Color(0.25, 0.48, 0.29))
+			_thick_line(ip + Vector2(-16, -14) * sc, ip + Vector2(-16, -38) * sc, 5.0 * sc, Color(0.3, 0.22, 0.3))
+			draw_circle(ip + Vector2(-16, -46) * sc, 13.0 * sc, Color(0.42, 0.28, 0.55))
+			_poly([ip + Vector2(24, -12) * sc, ip + Vector2(34, -38) * sc, ip + Vector2(44, -12) * sc], Color(0.65, 0.45, 0.95, 0.9 * pulse))
+		"candles":
+			_ellipse(pos + Vector2(0, 6) * sc, 30.0 * sc, 8.0 * sc, Color(0, 0, 0, 0.25))
+			_poly([pos + Vector2(-26, 4) * sc, pos + Vector2(26, 4) * sc, pos + Vector2(14, -10) * sc, pos + Vector2(-14, -10) * sc], Color(0.42, 0.4, 0.44))
+			for cnd_i in range(3):
+				var cxx: float = pos.x + (-14.0 + float(cnd_i) * 14.0) * sc
+				var chh2: float = (16.0 + float(cnd_i % 2) * 9.0) * sc
+				draw_rect(Rect2(cxx - 3.5 * sc, pos.y - 8.0 * sc - chh2, 7.0 * sc, chh2), Color(0.96, 0.9, 0.78))
+				var fl: float = (0.85 + 0.3 * sin(t * 9.0 + sd + float(cnd_i) * 2.0)) * sc
+				_ellipse(Vector2(cxx, pos.y - 12.0 * sc - chh2 - 5.0 * fl), 3.2 * fl, 5.5 * fl, Color(1.0, 0.72, 0.3, 0.95))
+				_ellipse(Vector2(cxx, pos.y - 12.0 * sc - chh2 - 4.0 * fl), 1.6 * fl, 3.0 * fl, Color(1.0, 0.92, 0.6, 0.95))
 		_:
 			pass
 

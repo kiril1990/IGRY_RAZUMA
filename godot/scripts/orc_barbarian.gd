@@ -22,6 +22,7 @@ var walk_time := 0.0
 var _time := 0.0
 var _intensity := 0.0
 var _part_counter := 0
+var eye_parts: Array = []
 
 var skin: Material
 var dark_skin: Material
@@ -343,9 +344,10 @@ func build_head():
             Vector3(side * 0.2, 3.82, -0.36),
             Vector3(0.14, 0.09, 0.08), dark_skin)
 
-        sphere("Eye",
+        var orc_eye = sphere("Eye",
             Vector3(side * 0.2, 3.82, -0.425),
             Vector3(0.085, 0.045, 0.035), eye_mat)
+        eye_parts.append([orc_eye, Vector3(0.085, 0.045, 0.035)])
 
         sphere("Pupil",
             Vector3(side * 0.2, 3.82, -0.456),
@@ -750,6 +752,14 @@ func _process(delta):
 
     _intensity = lerpf(_intensity, target_intensity, minf(1.0, delta * 6.0))
     var k: float = _intensity
+    var blink_t: float = fposmod(_time + 1.3, 4.3)
+    var blink_scale: float = 0.15 if blink_t < 0.12 else 1.0
+    for entry in eye_parts:
+        var eobj: MeshInstance3D = entry[0]
+        var bscale: Vector3 = entry[1]
+        if is_instance_valid(eobj):
+            eobj.scale = Vector3(bscale.x, bscale.y * blink_scale, bscale.z)
+
 
     if input_dir != Vector3.ZERO:
         input_dir = input_dir.normalized()

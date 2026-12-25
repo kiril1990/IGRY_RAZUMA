@@ -20,6 +20,7 @@ var walk_time := 0.0
 var _time := 0.0
 var _intensity := 0.0
 var _part_counter := 0
+var eye_parts: Array = []
 
 var skin: Material
 var skin_dark: Material
@@ -36,6 +37,7 @@ var black_mat: Material
 var wing_mat: Material
 var tail_mat: Material
 var tail_light: Material
+var lip_mat: Material
 
 
 func _ready():
@@ -71,21 +73,21 @@ func create_materials():
         "mermaid":
             skin = mat("#e0a878", 0.0, 0.55)
             skin_dark = mat("#c78d5f", 0.0, 0.6)
-            hair = mat("#9c3a1c", 0.0, 0.65)
-            cloth = mat("#f2c1a0", 0.0, 0.6)
+            hair = mat("#b84a22", 0.0, 0.65)
+            cloth = mat("#ff9a62", 0.0, 0.6)
             cloth2 = mat("#f2994a", 0.0, 0.6)
             leather = mat("#7a4a30")
             armor = mat("#1e8a7c", 0.35, 0.35)
             armor_edge = mat("#57b8a6", 0.3, 0.4)
             eye_mat = mat("#177e7a", 0.0, 0.3)
-            tail_mat = mat("#1e8a7c", 0.35, 0.35)
-            tail_light = mat("#7fd1c0", 0.25, 0.45)
+            tail_mat = mat("#17a398", 0.35, 0.35)
+            tail_light = mat("#8fe3d0", 0.25, 0.45)
         _:
-            skin = mat("#dbb98e", 0.0, 0.55)
-            skin_dark = mat("#b98f66", 0.0, 0.6)
-            hair = mat("#d8b25a", 0.0, 0.65)
-            cloth = mat("#33503c", 0.0, 0.85)
-            cloth2 = mat("#24382b", 0.0, 0.85)
+            skin = mat("#f2dcbc", 0.0, 0.55)
+            skin_dark = mat("#dfbd94", 0.0, 0.6)
+            hair = mat("#e9e2c4", 0.0, 0.65)
+            cloth = mat("#2c4a34", 0.0, 0.85)
+            cloth2 = mat("#1d3323", 0.0, 0.85)
             leather = mat("#5a3b24", 0.0, 0.8)
             armor = mat("#4a4038", 0.6, 0.45)
             armor_edge = mat("#8a7a5c", 0.55, 0.4)
@@ -93,6 +95,7 @@ func create_materials():
             tail_mat = mat("#33503c")
             tail_light = mat("#33503c")
     gold = mat("#c9a227", 0.85, 0.35)
+    lip_mat = mat("#c96a6a", 0.0, 0.5)
     ivory = mat("#eee0b9")
     black_mat = mat("#16100d")
     var wm = StandardMaterial3D.new()
@@ -124,6 +127,10 @@ func mat(color: String, metallic := 0.0, rough := 0.8):
 func _unique_part_name(n: String) -> String:
     _part_counter += 1
     return "%s_%d" % [n, _part_counter]
+
+
+func _reg_eye(obj: MeshInstance3D, base_scale: Vector3) -> void:
+    eye_parts.append([obj, base_scale])
 
 
 func sphere(n: String, p: Vector3, s: Vector3, material: Material):
@@ -207,182 +214,246 @@ func cylinder_part(n: String, a: Vector3, b: Vector3, r_top: float, r_bottom: fl
 # ==========================================
 
 func build_elf():
-    # Корпус
-    sphere("Chest", Vector3(0, 2.55, 0), Vector3(0.68, 0.72, 0.42), skin)
-    sphere("UpperChest", Vector3(0, 2.9, 0), Vector3(0.64, 0.38, 0.4), skin)
-    sphere("Abdomen", Vector3(0, 2.05, 0.02), Vector3(0.5, 0.52, 0.34), skin)
+    # Корпус (стройный и высокий — совсем не орк)
+    sphere("Chest", Vector3(0, 2.58, 0), Vector3(0.56, 0.66, 0.36), skin)
+    sphere("UpperChest", Vector3(0, 2.92, 0), Vector3(0.52, 0.34, 0.34), skin)
+    sphere("Abdomen", Vector3(0, 2.08, 0.02), Vector3(0.42, 0.5, 0.3), skin)
     for side in [-1, 1]:
-        sphere("Trap", Vector3(side * 0.36, 3.08, 0.05), Vector3(0.36, 0.22, 0.26), skin)
-        sphere("Pec", Vector3(side * 0.3, 2.64, -0.32), Vector3(0.34, 0.3, 0.18), skin)
-        sphere("AbdominalMuscle", Vector3(side * 0.2, 2.24, -0.3), Vector3(0.2, 0.14, 0.12), skin)
-        sphere("AbdominalMuscle", Vector3(side * 0.2, 2.02, -0.3), Vector3(0.2, 0.14, 0.12), skin)
-    capsule("Neck", Vector3(0, 2.95, 0), Vector3(0, 3.35, 0), 0.2, skin)
-    # Плащ и капюшон
-    sphere("Cloak", Vector3(0, 2.3, 0.3), Vector3(0.55, 0.9, 0.15), cloth)
-    sphere("Hood", Vector3(0, 3.58, 0.24), Vector3(0.4, 0.42, 0.24), cloth)
-    sphere("Pauldron", Vector3(0.82, 2.88, 0), Vector3(0.42, 0.24, 0.42), leather)
-    sphere("ShoulderPlate", Vector3(0.84, 2.94, -0.06), Vector3(0.34, 0.12, 0.34), armor_edge)
-    capsule("ChestStrap", Vector3(-0.55, 2.95, -0.38), Vector3(0.55, 2.1, -0.36), 0.06, leather)
-    capsule("ChestStrap2", Vector3(-0.55, 2.1, -0.38), Vector3(0.55, 2.95, -0.36), 0.06, leather)
-    # Пояс
-    capsule("Belt", Vector3(-0.48, 1.64, -0.28), Vector3(0.48, 1.64, -0.28), 0.08, leather)
-    sphere("BeltPlate", Vector3(0, 1.64, -0.4), Vector3(0.15, 0.12, 0.06), gold)
-    sphere("Pouch", Vector3(0.36, 1.48, -0.28), Vector3(0.15, 0.19, 0.1), leather)
-    capsule("Knife", Vector3(-0.4, 1.58, -0.3), Vector3(-0.46, 1.3, -0.32), 0.04, armor_edge)
-    # Ноги
+        sphere("Trap", Vector3(side * 0.28, 3.06, 0.05), Vector3(0.3, 0.18, 0.22), skin)
+        sphere("Pec", Vector3(side * 0.24, 2.66, -0.28), Vector3(0.27, 0.24, 0.15), skin)
+        sphere("AbdominalMuscle", Vector3(side * 0.16, 2.26, -0.26), Vector3(0.16, 0.12, 0.1), skin)
+        sphere("AbdominalMuscle", Vector3(side * 0.16, 2.04, -0.26), Vector3(0.16, 0.12, 0.1), skin)
+    capsule("Neck", Vector3(0, 2.95, 0), Vector3(0, 3.34, 0), 0.16, skin)
+    # Плащ с рваным подолом, капюшон, застежка
+    sphere("Cloak", Vector3(0, 2.32, 0.27), Vector3(0.48, 0.85, 0.13), cloth2)
+    for i in range(5):
+        cone("CloakHem", Vector3(-0.36 + float(i) * 0.18, 1.8, 0.3), Vector3(-0.4 + float(i) * 0.19, 1.44, 0.32), 0.07, cloth2)
+    sphere("Hood", Vector3(0, 3.58, 0.22), Vector3(0.36, 0.4, 0.22), cloth)
+    sphere("HoodClasp", Vector3(0, 3.26, -0.3), Vector3(0.09, 0.09, 0.05), gold)
     for side in [-1, 1]:
-        var x = side * 0.32
-        sphere("Hip", Vector3(x, 1.52, 0), Vector3(0.34, 0.36, 0.36), leather)
-        capsule("Thigh", Vector3(x, 1.62, 0), Vector3(x * 1.15, 0.92, 0), 0.24, leather)
-        sphere("Quad", Vector3(x * 1.08, 1.3, -0.14), Vector3(0.26, 0.34, 0.22), leather)
-        sphere("Knee", Vector3(x * 1.15, 0.83, -0.05), Vector3(0.23, 0.23, 0.24), skin)
-        capsule("LowerLeg", Vector3(x * 1.15, 0.78, 0), Vector3(x * 1.2, 0.3, 0), 0.17, leather)
-        sphere("CalfMuscle", Vector3(x * 1.18, 0.62, 0.12), Vector3(0.18, 0.26, 0.18), skin)
-        sphere("Boot", Vector3(x * 1.2, 0.18, -0.1), Vector3(0.25, 0.19, 0.42), armor)
-        sphere("ShinArmor", Vector3(x * 1.2, 0.5, -0.2), Vector3(0.2, 0.24, 0.09), armor_edge)
-    # Руки
+        var lp = sphere("LeafPauldron", Vector3(side * 0.64, 2.9, -0.02), Vector3(0.36, 0.15, 0.38), cloth)
+        lp.rotation.z = -float(side) * 0.45
+    capsule("ChestStrap", Vector3(-0.42, 2.92, -0.32), Vector3(0.42, 2.14, -0.3), 0.05, leather)
+    capsule("ChestStrap2", Vector3(-0.42, 2.14, -0.32), Vector3(0.42, 2.92, -0.3), 0.05, leather)
+    for i in range(3):
+        sphere("Stud", Vector3(-0.24 + float(i) * 0.24, 2.62 - float(i) * 0.16, -0.4), Vector3(0.045, 0.045, 0.03), gold)
+    # Колчан со стрелами за спиной
+    capsule("Quiver", Vector3(0.36, 2.98, 0.3), Vector3(0.16, 2.32, 0.34), 0.1, leather)
+    for i in range(3):
+        var atop := Vector3(0.24 - float(i) * 0.07, 3.44, 0.38)
+        capsule("QuiverArrow", Vector3(0.3 - float(i) * 0.06, 2.95, 0.34), atop, 0.018, ivory)
+        sphere("QuiverFletch", atop, Vector3(0.055, 0.075, 0.035), cloth)
+    # Пояс и юбка из тканевых панелей
+    capsule("Belt", Vector3(-0.4, 1.66, -0.24), Vector3(0.4, 1.66, -0.24), 0.07, leather)
+    sphere("BeltPlate", Vector3(0, 1.66, -0.34), Vector3(0.13, 0.11, 0.05), gold)
+    sphere("Pouch", Vector3(0.3, 1.5, -0.24), Vector3(0.13, 0.17, 0.09), leather)
+    capsule("Knife", Vector3(-0.34, 1.6, -0.26), Vector3(-0.4, 1.34, -0.28), 0.035, armor_edge)
+    for i in range(4):
+        var panel = box("SkirtPanel", Vector3(-0.33 + float(i) * 0.22, 1.4, -0.2), Vector3(0.19, 0.42, 0.045), cloth)
+        panel.rotation.x = 0.16
+    for i in range(2):
+        var bpanel = box("SkirtPanel", Vector3(-0.16 + float(i) * 0.32, 1.42, 0.24), Vector3(0.19, 0.4, 0.045), cloth2)
+        bpanel.rotation.x = -0.14
+    # Ноги длинные и тонкие, сапоги с загнутым носом
+    for side in [-1, 1]:
+        var x = side * 0.26
+        sphere("Hip", Vector3(x, 1.52, 0), Vector3(0.27, 0.33, 0.3), leather)
+        capsule("Thigh", Vector3(x, 1.62, 0), Vector3(x * 1.12, 0.92, 0), 0.19, leather)
+        sphere("Quad", Vector3(x * 1.1, 1.32, -0.12), Vector3(0.2, 0.3, 0.18), leather)
+        sphere("Knee", Vector3(x * 1.12, 0.84, -0.04), Vector3(0.18, 0.2, 0.2), skin)
+        capsule("LowerLeg", Vector3(x * 1.12, 0.8, 0), Vector3(x * 1.18, 0.3, 0), 0.14, leather)
+        sphere("CalfMuscle", Vector3(x * 1.16, 0.62, 0.1), Vector3(0.15, 0.24, 0.15), skin)
+        sphere("Boot", Vector3(x * 1.18, 0.18, -0.08), Vector3(0.2, 0.16, 0.4), armor)
+        cone("BootToe", Vector3(x * 1.18, 0.17, -0.26), Vector3(x * 1.18, 0.24, -0.52), 0.07, armor_edge)
+        sphere("ShinArmor", Vector3(x * 1.18, 0.5, -0.18), Vector3(0.17, 0.22, 0.08), armor_edge)
+    # Руки тонкие
     for side in [-1, 1]:
         var x = side
-        sphere("Shoulder", Vector3(x * 0.74, 2.82, 0), Vector3(0.34, 0.34, 0.34), skin)
-        capsule("UpperArm", Vector3(x * 0.9, 2.78, 0), Vector3(x * 1.12, 2.05, 0), 0.24, skin)
-        sphere("Bicep", Vector3(x * 0.97, 2.52, -0.14), Vector3(0.25, 0.38, 0.25), skin)
-        sphere("Tricep", Vector3(x * 0.94, 2.46, 0.15), Vector3(0.24, 0.36, 0.24), skin)
-        sphere("Elbow", Vector3(x * 1.12, 1.98, 0), Vector3(0.2, 0.2, 0.2), skin)
-        capsule("Forearm", Vector3(x * 1.12, 1.96, 0), Vector3(x * 1.18, 1.35, 0), 0.19, skin)
-        sphere("ForearmMuscle", Vector3(x * 1.16, 1.74, -0.07), Vector3(0.22, 0.3, 0.22), skin)
-        sphere("WristArmor", Vector3(x * 1.17, 1.55, 0), Vector3(0.24, 0.22, 0.25), leather)
-        sphere("Hand", Vector3(x * 1.2, 1.24, -0.03), Vector3(0.19, 0.24, 0.17), skin)
-    # Лук в левой руке
-    var bow_c := Vector3(-0.62, 1.3, -0.05)
+        sphere("Shoulder", Vector3(x * 0.62, 2.84, 0), Vector3(0.27, 0.28, 0.28), skin)
+        capsule("UpperArm", Vector3(x * 0.68, 2.8, 0), Vector3(x * 0.86, 2.04, 0), 0.19, skin)
+        sphere("Bicep", Vector3(x * 0.75, 2.54, -0.11), Vector3(0.2, 0.32, 0.2), skin)
+        sphere("Tricep", Vector3(x * 0.74, 2.48, 0.12), Vector3(0.19, 0.3, 0.19), skin)
+        sphere("Elbow", Vector3(x * 0.86, 2.0, 0), Vector3(0.16, 0.16, 0.16), skin)
+        capsule("Forearm", Vector3(x * 0.87, 1.98, 0), Vector3(x * 0.92, 1.34, 0), 0.15, skin)
+        sphere("ForearmMuscle", Vector3(x * 0.9, 1.74, -0.06), Vector3(0.18, 0.28, 0.18), skin)
+        sphere("WristArmor", Vector3(x * 0.91, 1.56, 0), Vector3(0.19, 0.2, 0.2), leather)
+        sphere("Hand", Vector3(x * 0.94, 1.22, -0.03), Vector3(0.15, 0.2, 0.14), skin)
+    # Большой лук и стрела в левой руке
+    var bow_c := Vector3(-0.94, 1.28, -0.05)
     var bow_ends: Array = []
-    for i in range(9):
-        var a: float = lerpf(-1.15, 1.15, float(i) / 8.0)
-        var bp: Vector3 = bow_c + Vector3(-cos(a), sin(a), 0) * 0.62
+    for i in range(11):
+        var a: float = lerpf(-1.2, 1.2, float(i) / 10.0)
+        var bp: Vector3 = bow_c + Vector3(-cos(a), sin(a), 0) * 0.72
         sphere("BowSeg", bp, Vector3(0.05, 0.05, 0.05), leather)
-        if i == 0 or i == 8:
+        if i == 0 or i == 10:
             bow_ends.append(bp)
     capsule("BowString", bow_ends[0], bow_ends[1], 0.012, black_mat)
-    # Голова
-    sphere("Head", Vector3(0, 3.62, 0), Vector3(0.42, 0.52, 0.4), skin)
-    sphere("Jaw", Vector3(0, 3.4, -0.16), Vector3(0.34, 0.28, 0.3), skin_dark)
-    sphere("Nose", Vector3(0, 3.58, -0.4), Vector3(0.1, 0.13, 0.1), skin)
+    capsule("Arrow", bow_c + Vector3(0.28, 0.02, -0.02), bow_c + Vector3(-0.55, 0.02, -0.06), 0.02, ivory)
+    sphere("ArrowHead", bow_c + Vector3(-0.58, 0.02, -0.06), Vector3(0.05, 0.05, 0.05), armor_edge)
+    # Голова: длинные уши, серебристые волосы прядями
+    sphere("Head", Vector3(0, 3.64, 0), Vector3(0.38, 0.48, 0.36), skin)
+    sphere("Jaw", Vector3(0, 3.42, -0.14), Vector3(0.3, 0.25, 0.27), skin_dark)
+    sphere("Nose", Vector3(0, 3.6, -0.36), Vector3(0.08, 0.11, 0.09), skin)
+    sphere("Lip", Vector3(0, 3.45, -0.31), Vector3(0.09, 0.035, 0.04), lip_mat)
     for side in [-1, 1]:
-        sphere("Cheek", Vector3(side * 0.26, 3.58, -0.22), Vector3(0.17, 0.18, 0.16), skin)
-        sphere("Eye", Vector3(side * 0.17, 3.74, -0.36), Vector3(0.07, 0.07, 0.06), eye_mat)
-        capsule("Eyebrow", Vector3(side * 0.08, 3.84, -0.36), Vector3(side * 0.27, 3.88, -0.32), 0.045, hair)
-        cone("Ear", Vector3(side * 0.36, 3.62, 0), Vector3(side * 0.72, 3.92, 0), 0.11, skin)
-        sphere("HairSide", Vector3(side * 0.36, 3.32, 0.06), Vector3(0.11, 0.42, 0.13), hair)
-    sphere("HairTop", Vector3(0, 3.98, 0.07), Vector3(0.44, 0.22, 0.42), hair)
-    sphere("HairWave", Vector3(0, 3.84, -0.24), Vector3(0.3, 0.14, 0.2), hair)
-    sphere("HairBack", Vector3(0, 3.3, 0.24), Vector3(0.36, 0.6, 0.2), hair)
+        sphere("Cheek", Vector3(side * 0.23, 3.6, -0.2), Vector3(0.15, 0.16, 0.14), skin)
+        sphere("Blush", Vector3(side * 0.24, 3.58, -0.29), Vector3(0.08, 0.05, 0.03), lip_mat)
+        var eye_obj = sphere("Eye", Vector3(side * 0.15, 3.76, -0.34), Vector3(0.085, 0.085, 0.06), eye_mat)
+        _reg_eye(eye_obj, Vector3(0.085, 0.085, 0.06))
+        capsule("Eyebrow", Vector3(side * 0.07, 3.87, -0.34), Vector3(side * 0.24, 3.9, -0.3), 0.04, hair)
+        cone("Ear", Vector3(side * 0.32, 3.66, 0), Vector3(side * 0.74, 4.04, 0), 0.09, skin)
+        cone("EarInner", Vector3(side * 0.34, 3.68, -0.04), Vector3(side * 0.66, 3.96, -0.04), 0.045, skin_dark)
+        capsule("HairSide", Vector3(side * 0.3, 3.92, 0.08), Vector3(side * 0.38, 3.02, 0.18), 0.09, hair)
+        capsule("HairStrand", Vector3(side * 0.24, 3.82, -0.2), Vector3(side * 0.3, 3.36, -0.16), 0.05, hair)
+    sphere("HairTop", Vector3(0, 4.0, 0.06), Vector3(0.4, 0.2, 0.38), hair)
+    sphere("HairWave", Vector3(0, 3.86, -0.22), Vector3(0.27, 0.16, 0.18), hair)
+    sphere("HairBack", Vector3(0, 3.34, 0.22), Vector3(0.32, 0.62, 0.18), hair)
 
-
-# ==========================================
-# ФЕЯ (летает)
-# ==========================================
 
 func build_fairy():
-    sphere("Abdomen", Vector3(0, 1.22, 0), Vector3(0.3, 0.32, 0.24), skin)
-    sphere("Chest", Vector3(0, 1.5, 0), Vector3(0.38, 0.36, 0.28), skin)
-    sphere("UpperChest", Vector3(0, 1.66, 0), Vector3(0.34, 0.22, 0.24), skin)
-    capsule("Neck", Vector3(0, 1.66, 0), Vector3(0, 1.84, 0), 0.1, skin)
-    cylinder_part("Dress", Vector3(0, 0.92, 0), Vector3(0, 1.62, 0), 0.2, 0.52, cloth)
-    sphere("DressHem", Vector3(0, 0.94, 0), Vector3(0.52, 0.07, 0.52), cloth2)
-    # Крылья (полупрозрачные, за спиной +Z)
-    var wl = sphere("WingL", Vector3(-0.55, 1.78, 0.34), Vector3(0.62, 0.4, 0.05), wing_mat)
-    wl.rotation.z = -0.4
-    var wl2 = sphere("WingL2", Vector3(-0.48, 1.46, 0.38), Vector3(0.45, 0.3, 0.05), wing_mat)
-    wl2.rotation.z = -0.15
-    var wr = sphere("WingR", Vector3(0.55, 1.78, 0.34), Vector3(0.62, 0.4, 0.05), wing_mat)
-    wr.rotation.z = 0.4
-    var wr2 = sphere("WingR2", Vector3(0.48, 1.46, 0.38), Vector3(0.45, 0.3, 0.05), wing_mat)
-    wr2.rotation.z = 0.15
+    sphere("Abdomen", Vector3(0, 1.24, 0), Vector3(0.26, 0.3, 0.22), skin)
+    sphere("Chest", Vector3(0, 1.52, 0), Vector3(0.34, 0.34, 0.26), skin)
+    sphere("UpperChest", Vector3(0, 1.68, 0), Vector3(0.3, 0.2, 0.22), skin)
+    capsule("Neck", Vector3(0, 1.68, 0), Vector3(0, 1.86, 0), 0.09, skin)
+    sphere("Bodice", Vector3(0, 1.5, -0.02), Vector3(0.36, 0.36, 0.28), cloth)
+    capsule("Sash", Vector3(-0.2, 1.68, -0.26), Vector3(0.2, 1.4, -0.26), 0.045, gold)
+    cylinder_part("Dress", Vector3(0, 0.95, 0), Vector3(0, 1.55, 0), 0.18, 0.4, cloth)
+    # Лепестковая юбка вместо одного конуса
+    for i in range(8):
+        var a: float = float(i) * TAU / 8.0
+        var petal_mat: Material = cloth2 if i % 2 == 0 else cloth
+        var petal = sphere("Petal", Vector3(cos(a) * 0.34, 0.98 + sin(a * 2.0) * 0.02, sin(a) * 0.34), Vector3(0.2, 0.07, 0.2), petal_mat)
+        petal.rotation = Vector3(sin(a) * 0.55, 0, -cos(a) * 0.55)
+        sphere("HemDot", Vector3(cos(a) * 0.47, 0.9, sin(a) * 0.47), Vector3(0.055, 0.045, 0.055), gold)
+    # Большие крылья с прожилками и блёстками
+    var wl = sphere("WingL", Vector3(-0.64, 1.82, 0.36), Vector3(0.74, 0.48, 0.04), wing_mat)
+    wl.rotation.z = -0.45
+    var wl2 = sphere("WingL2", Vector3(-0.56, 1.48, 0.4), Vector3(0.54, 0.35, 0.04), wing_mat)
+    wl2.rotation.z = -0.18
+    var wr = sphere("WingR", Vector3(0.64, 1.82, 0.36), Vector3(0.74, 0.48, 0.04), wing_mat)
+    wr.rotation.z = 0.45
+    var wr2 = sphere("WingR2", Vector3(0.56, 1.48, 0.4), Vector3(0.54, 0.35, 0.04), wing_mat)
+    wr2.rotation.z = 0.18
+    for side in [-1, 1]:
+        var wname: String = "WingL" if side < 0 else "WingR"
+        capsule(wname, Vector3(side * 0.16, 1.68, 0.3), Vector3(side * 1.02, 2.02, 0.3), 0.015, cloth2)
+        capsule(wname, Vector3(side * 0.16, 1.66, 0.33), Vector3(side * 0.94, 1.52, 0.38), 0.013, cloth2)
+        for gi in range(4):
+            var gf: float = float(gi) / 3.0
+            sphere(wname, Vector3(side * lerpf(0.5, 1.08, gf), 1.86 + sin(gf * 2.2) * 0.22, 0.33), Vector3(0.032, 0.032, 0.02), gold)
     # Руки
     for side in [-1, 1]:
         var x = side
-        sphere("Shoulder", Vector3(x * 0.36, 1.58, 0), Vector3(0.16, 0.16, 0.16), skin)
-        capsule("UpperArm", Vector3(x * 0.36, 1.56, 0), Vector3(x * 0.5, 1.3, 0), 0.11, skin)
-        sphere("Elbow", Vector3(x * 0.5, 1.28, 0), Vector3(0.1, 0.1, 0.1), skin)
-        capsule("Forearm", Vector3(x * 0.5, 1.28, 0), Vector3(x * 0.56, 1.08, -0.02), 0.09, skin)
-        sphere("Hand", Vector3(x * 0.56, 1.06, -0.03), Vector3(0.1, 0.12, 0.1), skin)
-    capsule("Wand", Vector3(0.56, 1.1, -0.05), Vector3(0.68, 0.84, -0.12), 0.025, leather)
-    sphere("WandTip", Vector3(0.7, 0.8, -0.14), Vector3(0.09, 0.09, 0.09), gold)
-    # Ножки болтаются под платьем
+        sphere("Shoulder", Vector3(x * 0.32, 1.6, 0), Vector3(0.14, 0.14, 0.14), skin)
+        capsule("UpperArm", Vector3(x * 0.33, 1.58, 0), Vector3(x * 0.44, 1.34, 0), 0.09, skin)
+        sphere("Elbow", Vector3(x * 0.44, 1.32, 0), Vector3(0.085, 0.085, 0.085), skin)
+        capsule("Forearm", Vector3(x * 0.45, 1.3, 0), Vector3(x * 0.48, 1.12, -0.02), 0.075, skin)
+        sphere("Hand", Vector3(x * 0.49, 1.08, -0.03), Vector3(0.09, 0.11, 0.09), skin)
+    # Палочка-звезда в правой руке
+    capsule("Wand", Vector3(0.49, 1.12, -0.05), Vector3(0.62, 0.9, -0.12), 0.022, leather)
+    sphere("WandTip", Vector3(0.64, 0.86, -0.14), Vector3(0.1, 0.1, 0.1), gold)
+    for i in range(4):
+        var sa: float = float(i) * PI * 0.5 + 0.4
+        cone("WandTip", Vector3(0.64, 0.86, -0.14), Vector3(0.64 + cos(sa) * 0.16, 0.86 + sin(sa) * 0.16, -0.14), 0.035, gold)
+    # Фонарик в левой руке
+    box("Lantern", Vector3(-0.5, 0.96, -0.06), Vector3(0.13, 0.17, 0.13), gold)
+    sphere("LanternCore", Vector3(-0.5, 0.96, -0.06), Vector3(0.07, 0.09, 0.07), gold)
+    capsule("Lantern", Vector3(-0.5, 1.05, -0.06), Vector3(-0.49, 1.12, -0.04), 0.015, leather)
+    # Ножки с туфельками, бантиками и браслетами
     for side in [-1, 1]:
         var x = side
-        sphere("Hip", Vector3(x * 0.14, 1.0, 0), Vector3(0.16, 0.16, 0.16), skin)
-        capsule("Thigh", Vector3(x * 0.14, 1.0, 0), Vector3(x * 0.16, 0.66, 0), 0.11, skin)
-        sphere("Knee", Vector3(x * 0.16, 0.64, 0), Vector3(0.09, 0.09, 0.09), skin)
-        capsule("LowerLeg", Vector3(x * 0.16, 0.64, 0), Vector3(x * 0.17, 0.34, 0), 0.09, skin)
-        sphere("Foot", Vector3(x * 0.17, 0.28, -0.06), Vector3(0.1, 0.07, 0.18), skin)
-        sphere("Shoe", Vector3(x * 0.17, 0.25, -0.08), Vector3(0.11, 0.08, 0.2), cloth)
-    # Голова
-    sphere("Head", Vector3(0, 2.02, 0), Vector3(0.34, 0.4, 0.32), skin)
-    sphere("Jaw", Vector3(0, 1.84, -0.1), Vector3(0.24, 0.2, 0.22), skin)
-    sphere("Nose", Vector3(0, 1.98, -0.3), Vector3(0.06, 0.07, 0.06), skin)
-    sphere("Lip", Vector3(0, 1.86, -0.27), Vector3(0.09, 0.04, 0.05), cloth)
+        sphere("Hip", Vector3(x * 0.13, 1.02, 0), Vector3(0.14, 0.15, 0.14), skin)
+        capsule("Thigh", Vector3(x * 0.13, 1.0, 0), Vector3(x * 0.15, 0.68, 0), 0.095, skin)
+        sphere("Knee", Vector3(x * 0.15, 0.66, 0), Vector3(0.08, 0.08, 0.08), skin)
+        capsule("LowerLeg", Vector3(x * 0.15, 0.64, 0), Vector3(x * 0.16, 0.36, 0), 0.075, skin)
+        sphere("Anklet", Vector3(x * 0.16, 0.44, 0), Vector3(0.085, 0.04, 0.085), gold)
+        sphere("Shoe", Vector3(x * 0.16, 0.28, -0.07), Vector3(0.1, 0.07, 0.18), cloth2)
+        sphere("ShoeBow", Vector3(x * 0.16, 0.34, -0.16), Vector3(0.05, 0.04, 0.04), gold)
+    # Голова: большие глаза, реснички, бантики на пучках
+    sphere("Head", Vector3(0, 2.04, 0), Vector3(0.32, 0.38, 0.3), skin)
+    sphere("Jaw", Vector3(0, 1.86, -0.1), Vector3(0.23, 0.19, 0.2), skin)
+    sphere("Nose", Vector3(0, 2.0, -0.28), Vector3(0.05, 0.06, 0.05), skin)
+    sphere("Lip", Vector3(0, 1.88, -0.25), Vector3(0.08, 0.035, 0.04), lip_mat)
     for side in [-1, 1]:
-        sphere("Cheek", Vector3(side * 0.2, 1.98, -0.18), Vector3(0.12, 0.12, 0.11), skin)
-        sphere("Eye", Vector3(side * 0.13, 2.06, -0.27), Vector3(0.055, 0.055, 0.05), eye_mat)
-        sphere("HairSide", Vector3(side * 0.28, 1.85, 0.05), Vector3(0.1, 0.3, 0.12), hair)
-        sphere("TwinBun", Vector3(side * 0.3, 2.28, 0.05), Vector3(0.13, 0.13, 0.13), hair)
-        cone("Ear", Vector3(side * 0.3, 2.04, 0), Vector3(side * 0.52, 2.2, 0), 0.07, skin)
-    sphere("HairTop", Vector3(0, 2.2, 0.04), Vector3(0.36, 0.24, 0.34), hair)
-    sphere("HairBack", Vector3(0, 1.8, 0.2), Vector3(0.3, 0.45, 0.16), hair)
-    for i in range(5):
-        var a: float = lerpf(-0.9, 0.9, float(i) / 4.0)
-        var fm = gold if i % 2 == 0 else cloth
-        sphere("Flower", Vector3(sin(a) * 0.3, 2.26 + cos(a) * 0.03, -0.24), Vector3(0.055, 0.055, 0.04), fm)
+        sphere("Cheek", Vector3(side * 0.19, 1.99, -0.17), Vector3(0.11, 0.11, 0.1), skin)
+        sphere("Blush", Vector3(side * 0.2, 1.97, -0.23), Vector3(0.065, 0.045, 0.03), lip_mat)
+        var eye_obj = sphere("Eye", Vector3(side * 0.12, 2.08, -0.26), Vector3(0.075, 0.075, 0.05), eye_mat)
+        _reg_eye(eye_obj, Vector3(0.075, 0.075, 0.05))
+        capsule("Lash", Vector3(side * 0.05, 2.16, -0.26), Vector3(side * 0.19, 2.2, -0.23), 0.016, black_mat)
+        capsule("HairSide", Vector3(side * 0.28, 2.22, 0.05), Vector3(side * 0.36, 1.7, 0.12), 0.07, hair)
+        sphere("TwinBun", Vector3(side * 0.28, 2.3, 0.05), Vector3(0.12, 0.12, 0.12), hair)
+        cone("Bow", Vector3(side * 0.28, 2.36, -0.06), Vector3(side * 0.38, 2.46, -0.08), 0.045, cloth2)
+        cone("Ear", Vector3(side * 0.28, 2.05, 0), Vector3(side * 0.5, 2.21, 0), 0.06, skin)
+    sphere("HairTop", Vector3(0, 2.22, 0.04), Vector3(0.34, 0.22, 0.32), hair)
+    sphere("HairBack", Vector3(0, 1.82, 0.18), Vector3(0.28, 0.44, 0.15), hair)
+    for i in range(6):
+        var fa: float = lerpf(-1.0, 1.0, float(i) / 5.0)
+        var fm: Material = gold if i % 2 == 0 else cloth2
+        sphere("Flower", Vector3(sin(fa) * 0.28, 2.3 + cos(fa) * 0.03, -0.22), Vector3(0.055, 0.055, 0.04), fm)
 
-
-# ==========================================
-# РУСАЛКА (прыгает на суше, плавает в воде)
-# ==========================================
 
 func build_mermaid():
-    sphere("Chest", Vector3(0, 2.58, 0), Vector3(0.72, 0.7, 0.44), skin)
-    sphere("UpperChest", Vector3(0, 2.94, 0), Vector3(0.68, 0.38, 0.4), skin)
-    sphere("Abdomen", Vector3(0, 2.12, 0.02), Vector3(0.52, 0.5, 0.36), skin)
+    # Стройный торс
+    sphere("Chest", Vector3(0, 2.6, 0), Vector3(0.6, 0.66, 0.38), skin)
+    sphere("UpperChest", Vector3(0, 2.96, 0), Vector3(0.56, 0.36, 0.36), skin)
+    sphere("Abdomen", Vector3(0, 2.14, 0.02), Vector3(0.44, 0.48, 0.3), skin)
     for side in [-1, 1]:
-        sphere("Trap", Vector3(side * 0.38, 3.12, 0.05), Vector3(0.38, 0.24, 0.28), skin)
-        sphere("ShellTop", Vector3(side * 0.29, 2.64, -0.4), Vector3(0.21, 0.19, 0.11), cloth)
-    capsule("Neck", Vector3(0, 3.0, 0), Vector3(0, 3.42, 0), 0.24, skin)
-    # Руки
+        sphere("Trap", Vector3(side * 0.32, 3.12, 0.05), Vector3(0.32, 0.2, 0.24), skin)
+        sphere("ShellTop", Vector3(side * 0.25, 2.66, -0.36), Vector3(0.2, 0.18, 0.1), cloth)
+    sphere("Pearl", Vector3(0, 2.66, -0.44), Vector3(0.07, 0.07, 0.05), gold)
+    for i in range(7):
+        var na: float = lerpf(-0.9, 0.9, float(i) / 6.0)
+        sphere("Necklace", Vector3(sin(na) * 0.3, 3.02 - (1.0 - cos(na)) * 0.3, -0.3 - cos(na) * 0.05), Vector3(0.035, 0.035, 0.035), gold)
+    capsule("Neck", Vector3(0, 3.02, 0), Vector3(0, 3.44, 0), 0.2, skin)
+    # Руки стройные
     for side in [-1, 1]:
         var x = side
-        sphere("Shoulder", Vector3(x * 0.8, 2.88, 0), Vector3(0.38, 0.38, 0.38), skin)
-        capsule("UpperArm", Vector3(x * 0.9, 2.78, 0), Vector3(x * 1.12, 2.05, 0), 0.26, skin)
-        sphere("Bicep", Vector3(x * 0.98, 2.52, -0.15), Vector3(0.27, 0.4, 0.27), skin)
-        sphere("Tricep", Vector3(x * 0.95, 2.46, 0.16), Vector3(0.26, 0.38, 0.26), skin)
-        sphere("Elbow", Vector3(x * 1.12, 1.98, 0), Vector3(0.21, 0.21, 0.21), skin)
-        capsule("Forearm", Vector3(x * 1.12, 1.96, 0), Vector3(x * 1.18, 1.35, 0), 0.2, skin)
-        sphere("ForearmMuscle", Vector3(x * 1.16, 1.74, -0.07), Vector3(0.23, 0.32, 0.23), skin)
-        sphere("Bracelet", Vector3(x * 1.17, 1.55, 0), Vector3(0.24, 0.18, 0.24), gold)
-        sphere("Hand", Vector3(x * 1.2, 1.24, -0.03), Vector3(0.2, 0.25, 0.18), skin)
-    # Хвост (сегменты на костях Tail1..3 + плавник)
-    sphere("TailHip", Vector3(0, 1.52, 0), Vector3(0.44, 0.42, 0.4), tail_mat)
+        sphere("Shoulder", Vector3(x * 0.7, 2.9, 0), Vector3(0.3, 0.31, 0.31), skin)
+        capsule("UpperArm", Vector3(x * 0.78, 2.82, 0), Vector3(x * 0.98, 2.08, 0), 0.21, skin)
+        sphere("Bicep", Vector3(x * 0.86, 2.56, -0.12), Vector3(0.22, 0.34, 0.22), skin)
+        sphere("Tricep", Vector3(x * 0.84, 2.5, 0.13), Vector3(0.21, 0.32, 0.21), skin)
+        sphere("Elbow", Vector3(x * 0.98, 2.02, 0), Vector3(0.17, 0.17, 0.17), skin)
+        capsule("Forearm", Vector3(x * 0.99, 2.0, 0), Vector3(x * 1.04, 1.38, 0), 0.16, skin)
+        sphere("ForearmMuscle", Vector3(x * 1.02, 1.76, -0.06), Vector3(0.19, 0.28, 0.19), skin)
+        sphere("Bracelet", Vector3(x * 1.03, 1.56, 0), Vector3(0.2, 0.11, 0.2), gold)
+        sphere("Hand", Vector3(x * 1.06, 1.26, -0.03), Vector3(0.16, 0.21, 0.15), skin)
+    # Длинный хвост с чешуёй и большим плавником
+    sphere("TailHip", Vector3(0, 1.54, 0), Vector3(0.4, 0.4, 0.36), tail_mat)
     for side in [-1, 1]:
-        var fin_side = sphere("TailFinSide", Vector3(side * 0.44, 1.42, 0.02), Vector3(0.22, 0.32, 0.1), tail_light)
-        fin_side.rotation.z = -0.5 * side
-    sphere("TailMid", Vector3(0, 1.05, 0.04), Vector3(0.34, 0.46, 0.3), tail_mat)
-    sphere("TailBelly", Vector3(0, 1.1, -0.2), Vector3(0.24, 0.36, 0.14), tail_light)
-    sphere("TailLow", Vector3(0, 0.55, 0.06), Vector3(0.26, 0.4, 0.24), tail_mat)
-    sphere("FinBase", Vector3(0, 0.18, 0.1), Vector3(0.2, 0.2, 0.14), tail_mat)
-    sphere("Fin", Vector3(-0.3, 0.1, 0.1), Vector3(0.34, 0.16, 0.06), tail_light)
-    sphere("Fin", Vector3(0.3, 0.1, 0.1), Vector3(0.34, 0.16, 0.06), tail_light)
-    # Голова
-    sphere("Head", Vector3(0, 3.66, 0), Vector3(0.44, 0.52, 0.4), skin)
-    sphere("Jaw", Vector3(0, 3.44, -0.16), Vector3(0.35, 0.28, 0.31), skin_dark)
-    sphere("Nose", Vector3(0, 3.62, -0.4), Vector3(0.1, 0.13, 0.1), skin)
+        var fin_side = sphere("TailFinSide", Vector3(side * 0.42, 1.44, 0.02), Vector3(0.2, 0.3, 0.08), tail_light)
+        fin_side.rotation.z = -0.5 * float(side)
+    sphere("TailMid", Vector3(0, 1.02, 0.03), Vector3(0.3, 0.44, 0.27), tail_mat)
+    sphere("TailBelly", Vector3(0, 1.06, -0.18), Vector3(0.2, 0.34, 0.12), tail_light)
+    for row in range(3):
+        for i in range(5):
+            var smat: Material = tail_light if (row + i) % 2 == 0 else tail_mat
+            sphere("Scale", Vector3(-0.16 + float(i) * 0.08, 1.3 - float(row) * 0.19, -0.27), Vector3(0.075, 0.05, 0.03), smat)
+    sphere("TailLow", Vector3(0, 0.52, 0.05), Vector3(0.22, 0.38, 0.2), tail_mat)
+    sphere("FinBase", Vector3(0, 0.16, 0.08), Vector3(0.17, 0.18, 0.12), tail_mat)
     for side in [-1, 1]:
-        sphere("Cheek", Vector3(side * 0.27, 3.62, -0.22), Vector3(0.18, 0.19, 0.17), skin)
-        sphere("Eye", Vector3(side * 0.18, 3.78, -0.36), Vector3(0.07, 0.07, 0.06), eye_mat)
-        capsule("Eyebrow", Vector3(side * 0.09, 3.88, -0.36), Vector3(side * 0.28, 3.92, -0.32), 0.045, hair)
-        sphere("HairSide", Vector3(side * 0.38, 3.35, 0.05), Vector3(0.13, 0.55, 0.15), hair)
-    sphere("HairTop", Vector3(0, 4.02, 0.06), Vector3(0.46, 0.26, 0.42), hair)
-    sphere("HairWave", Vector3(0, 3.88, -0.26), Vector3(0.32, 0.16, 0.16), hair)
-    sphere("HairBack", Vector3(0, 3.3, 0.26), Vector3(0.42, 0.8, 0.22), hair)
-    sphere("HairPin", Vector3(0.3, 3.98, -0.3), Vector3(0.12, 0.12, 0.05), cloth2)
+        var lobe = sphere("Fin", Vector3(side * 0.34, 0.1, 0.08), Vector3(0.4, 0.18, 0.05), tail_light)
+        lobe.rotation.z = -0.35 * float(side)
+        sphere("Fin", Vector3(side * 0.44, 0.16, 0.06), Vector3(0.05, 0.05, 0.03), tail_mat)
+    # Голова и длинные рыжие волосы
+    sphere("Head", Vector3(0, 3.68, 0), Vector3(0.4, 0.5, 0.38), skin)
+    sphere("Jaw", Vector3(0, 3.46, -0.16), Vector3(0.32, 0.26, 0.29), skin_dark)
+    sphere("Nose", Vector3(0, 3.64, -0.38), Vector3(0.09, 0.12, 0.09), skin)
+    sphere("Lip", Vector3(0, 3.47, -0.33), Vector3(0.1, 0.04, 0.05), lip_mat)
+    for side in [-1, 1]:
+        sphere("Cheek", Vector3(side * 0.25, 3.64, -0.21), Vector3(0.16, 0.17, 0.15), skin)
+        sphere("Blush", Vector3(side * 0.26, 3.62, -0.3), Vector3(0.075, 0.05, 0.03), lip_mat)
+        var eye_obj = sphere("Eye", Vector3(side * 0.165, 3.8, -0.34), Vector3(0.08, 0.08, 0.055), eye_mat)
+        _reg_eye(eye_obj, Vector3(0.08, 0.08, 0.055))
+        capsule("Eyebrow", Vector3(side * 0.08, 3.92, -0.34), Vector3(side * 0.26, 3.95, -0.3), 0.04, hair)
+        capsule("Lash", Vector3(side * 0.08, 3.88, -0.35), Vector3(side * 0.26, 3.9, -0.32), 0.02, black_mat)
+        sphere("Earring", Vector3(side * 0.4, 3.52, -0.04), Vector3(0.05, 0.07, 0.04), gold)
+        capsule("HairSide", Vector3(side * 0.36, 3.98, 0.05), Vector3(side * 0.47, 3.08, 0.14), 0.11, hair)
+        capsule("HairStrand", Vector3(side * 0.27, 3.88, -0.24), Vector3(side * 0.35, 3.32, -0.18), 0.06, hair)
+    sphere("HairTop", Vector3(0, 4.05, 0.06), Vector3(0.44, 0.24, 0.4), hair)
+    sphere("HairWave", Vector3(0, 3.91, -0.26), Vector3(0.29, 0.17, 0.17), hair)
+    sphere("HairBack", Vector3(0, 3.36, 0.25), Vector3(0.38, 0.85, 0.2), hair)
+    sphere("HairPin", Vector3(0.3, 4.02, -0.28), Vector3(0.07, 0.07, 0.04), gold)
+    cone("HairPin", Vector3(0.3, 4.02, -0.28), Vector3(0.38, 4.14, -0.3), 0.03, gold)
 
 
 # ==========================================
@@ -418,13 +489,13 @@ func build_skeleton_all():
         spine_d = 0.48
         neck_d = 0.36
         head_d = 0.6
-        shoulder_x = 0.78
-        shoulder_dy = 0.26
-        elbow_off = Vector3(0.16, -0.78, 0)
-        hand_off = Vector3(0.06, -0.62, 0)
-        hip_x = 0.3
-        knee_off = Vector3(0.05, -0.7, 0)
-        foot_off = Vector3(0.015, -0.5, -0.1)
+        shoulder_x = 0.66
+        shoulder_dy = 0.3
+        elbow_off = Vector3(0.2, -0.8, 0)
+        hand_off = Vector3(0.06, -0.66, 0)
+        hip_x = 0.26
+        knee_off = Vector3(0.04, -0.72, 0)
+        foot_off = Vector3(0.02, -0.52, -0.1)
     elif species == "fairy":
         pelvis_y = 1.02
         spine_d = 0.28
@@ -439,9 +510,9 @@ func build_skeleton_all():
         foot_off = Vector3(0.01, -0.3, -0.05)
     elif species == "mermaid":
         pelvis_y = 1.6
-        shoulder_x = 0.85
-        elbow_off = Vector3(0.22, -0.8, 0)
-        hand_off = Vector3(0.08, -0.66, 0)
+        shoulder_x = 0.72
+        elbow_off = Vector3(0.26, -0.84, 0)
+        hand_off = Vector3(0.06, -0.68, 0)
 
     add_bone("Root", "", Vector3.ZERO)
     add_bone("Pelvis", "Root", Vector3(0, pelvis_y, 0))
@@ -487,6 +558,8 @@ func get_bone_for_part(part: MeshInstance3D) -> String:
     if n == "WingR" or n == "WingR2":
         return "WingR"
     if species == "mermaid":
+        if n == "Scale":
+            return "Tail2" if y > 0.95 else "Tail3"
         if n == "TailHip" or n == "TailFinSide":
             return "Tail1"
         if n == "TailMid" or n == "TailBelly":
@@ -498,31 +571,33 @@ func get_bone_for_part(part: MeshInstance3D) -> String:
 
     var head_names = [
         "Head", "Jaw", "Cheek", "Nose", "Eye", "Pupil", "Eyebrow", "Ear",
-        "HairTop", "HairBack", "HairSide", "HairWave", "HairPin", "Brow",
-        "TwinBun", "Flower", "Lip", "ChinBeard", "Topknot", "Ponytail"
+        "HairTop", "HairBack", "HairSide", "HairWave", "HairPin", "Brow", "HairStrand",
+        "TwinBun", "Flower", "Lip", "ChinBeard", "Topknot", "Ponytail", "EarInner",
+        "Blush", "Lash", "Bow", "Earring"
     ]
     if n in head_names:
         return "Head"
     if n == "Neck":
         return "Neck"
     if n in ["Chest", "UpperChest", "Pec", "Trap", "ChestStrap", "ChestStrap2",
-        "Stud", "Cloak", "Hood", "ShellTop"]:
+        "Stud", "Cloak", "Hood", "ShellTop", "HoodClasp", "Quiver", "QuiverArrow",
+        "QuiverFletch", "CloakHem", "Sash", "Bodice", "Necklace", "Pearl"]:
         return "Chest"
     if n in ["Abdomen", "AbdominalMuscle"]:
         return "Spine"
-    if n in ["Shoulder", "UpperArm", "Bicep", "Tricep", "Pauldron", "ShoulderPlate"]:
+    if n in ["Shoulder", "UpperArm", "Bicep", "Tricep", "Pauldron", "ShoulderPlate", "LeafPauldron"]:
         return side + "UpperArm"
     if n in ["Elbow", "Forearm", "ForearmMuscle", "WristArmor", "Bracelet"]:
         return side + "Forearm"
-    if n in ["Hand", "Finger", "BowSeg", "BowString", "Wand", "WandTip"]:
+    if n in ["Hand", "Finger", "BowSeg", "BowString", "Wand", "WandTip", "Arrow", "ArrowHead", "Lantern", "LanternCore"]:
         return side + "Hand"
     if n in ["Hip", "Thigh", "Quad"]:
         return side + "Thigh"
-    if n in ["Knee", "LowerLeg", "CalfMuscle", "ShinArmor"]:
+    if n in ["Knee", "LowerLeg", "CalfMuscle", "ShinArmor", "Anklet"]:
         return side + "Calf"
-    if n in ["Boot", "Foot", "Shoe"]:
+    if n in ["Boot", "Foot", "Shoe", "BootToe", "ShoeBow"]:
         return side + "Foot"
-    if n in ["Belt", "BeltPlate", "Pouch", "Knife", "Dress", "DressHem"]:
+    if n in ["Belt", "BeltPlate", "Pouch", "Knife", "Dress", "DressHem", "SkirtPanel", "Petal", "HemDot"]:
         return "Pelvis"
     return ""
 
@@ -596,6 +671,19 @@ func _process(delta):
         var target_yaw = atan2(-input_dir.x, -input_dir.z)
         rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, 10.0 * delta))
 
+    var blink_off: float = 0.7
+    if species == "fairy":
+        blink_off = 2.1
+    elif species == "mermaid":
+        blink_off = 3.0
+    var blink_t: float = fposmod(_time + blink_off, 3.9)
+    var blink_scale: float = 0.15 if blink_t < 0.12 else 1.0
+    for entry in eye_parts:
+        var eobj: MeshInstance3D = entry[0]
+        var bscale: Vector3 = entry[1]
+        if is_instance_valid(eobj):
+            eobj.scale = Vector3(bscale.x, bscale.y * blink_scale, bscale.z)
+
     walk_time += delta * walk_speed_of() * k
     var wave = sin(walk_time)
     var opposite = sin(walk_time + PI)
@@ -640,15 +728,16 @@ func _animate_humanoid(k: float, wave: float, opposite: float) -> void:
     var breath: float = sin(_time * 1.8) * 0.022 * (1.0 - k)
     pose_bone("Spine", Vector3(breath, wave * 0.07 * k, -wave * 0.02 * k))
     pose_bone("Chest", Vector3(breath * 0.7, wave * 0.03 * k, 0))
-    pose_bone("Head", Vector3(0.07 + breath * 0.5, -wave * 0.05 * k, -wave * 0.015 * k))
+    pose_bone("Head", Vector3(0.16 + breath * 0.5, -wave * 0.05 * k, -wave * 0.015 * k))
 
 
 func _animate_fairy(k: float, wave: float, opposite: float) -> void:
     var t := _time
     # Парение: тело мягко покачивается всегда
     position.y = 0.05 + sin(t * 2.3) * 0.045 + absf(sin(walk_time)) * 0.03 * k
+    rotation.z = sin(walk_time) * 0.08 * k
     # Крылья машут всегда, при полёте быстрее и сильнее
-    var flap: float = sin(t * (11.0 + 5.0 * k)) * (0.38 + 0.3 * k)
+    var flap: float = sin(t * (13.0 + 7.0 * k)) * (0.5 + 0.4 * k)
     pose_bone("WingL", Vector3(0, 0, -0.35 - flap))
     pose_bone("WingR", Vector3(0, 0, 0.35 + flap))
     # Наклон корпуса вперёд при полёте
@@ -676,10 +765,10 @@ func _animate_mermaid(k: float, wave: float, opposite: float, delta: float) -> v
         position.y = sin(_time * 2.0) * 0.04
         var u: float = _time * 4.5
         # Волна хвоста вбок (вокруг местной Z), а не закручивание вокруг оси хвоста.
-        pose_bone("Tail1", Vector3(0, 0, sin(u) * 0.34 * (0.35 + 0.65 * k)))
-        pose_bone("Tail2", Vector3(0, 0, sin(u - 1.0) * 0.42 * (0.35 + 0.65 * k)))
-        pose_bone("Tail3", Vector3(0, 0, sin(u - 2.0) * 0.48 * (0.35 + 0.65 * k)))
-        pose_bone("Fin", Vector3(0, 0, sin(u - 3.0) * 0.55 * (0.35 + 0.65 * k)))
+        pose_bone("Tail1", Vector3(0, 0, sin(u) * 0.4 * (0.35 + 0.65 * k)))
+        pose_bone("Tail2", Vector3(0, 0, sin(u - 1.0) * 0.5 * (0.35 + 0.65 * k)))
+        pose_bone("Tail3", Vector3(0, 0, sin(u - 2.0) * 0.56 * (0.35 + 0.65 * k)))
+        pose_bone("Fin", Vector3(0, 0, sin(u - 3.0) * 0.62 * (0.35 + 0.65 * k)))
         var stroke: float = sin(u)
         rotate_bone("LeftUpperArm", -0.7 + stroke * 0.35 * k)
         rotate_bone("RightUpperArm", -0.7 - stroke * 0.35 * k)
@@ -692,7 +781,7 @@ func _animate_mermaid(k: float, wave: float, opposite: float, delta: float) -> v
         var base_pitch: float = -0.16 * k
         rotation.x = lerpf(rotation.x, base_pitch, minf(1.0, delta * 5.0)) + sin(hop_ph) * 0.07 * k
         # Прыжок на хвосте: подскок + подгибание хвоста в прыжке
-        position.y = absf(sin(hop_ph)) * 0.34 * k
+        position.y = absf(sin(hop_ph)) * 0.42 * k
         pose_bone("Tail1", Vector3(0.28 * k + sin(hop_ph) * 0.22 * k, sin(_time * 1.6) * 0.06, 0))
         pose_bone("Tail2", Vector3(-0.15 * k + sin(hop_ph + 0.9) * 0.3 * k, 0, 0))
         pose_bone("Tail3", Vector3(sin(hop_ph + 1.8) * 0.4 * k, 0, 0))

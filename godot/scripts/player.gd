@@ -77,13 +77,24 @@ func setup_3d_view(cid: String) -> void:
 	hero.set("auto_walk", false)
 	hero.set("controllable", false)
 	hero.set("move_amount", 0.0)
+	var hero_scale: float = 1.0
+	match cid:
+		"ork":
+			hero_scale = 1.0
+		"elf":
+			hero_scale = 0.98
+		"fairy":
+			hero_scale = 0.95
+		"mermaid":
+			hero_scale = 1.0
+	hero.scale = Vector3(hero_scale, hero_scale, hero_scale)
 	hero_wrap.add_child(hero)
 
-	var cam_pos := Vector3(1.15, 2.5, -3.6)
-	var cam_tgt := Vector3(0, 2.0, 0)
+	var cam_pos := Vector3(0.95, 1.95, -3.05)
+	var cam_tgt := Vector3(0, 2.1, 0)
 	if cid == "fairy":
-		cam_pos = Vector3(0.55, 1.5, -2.0)
-		cam_tgt = Vector3(0, 1.3, 0)
+		cam_pos = Vector3(0.5, 1.35, -1.85)
+		cam_tgt = Vector3(0, 1.35, 0)
 	var cam := Camera3D.new()
 	cam.position = cam_pos
 	cam.basis = Basis.looking_at((cam_tgt - cam_pos).normalized(), Vector3.UP)
@@ -91,8 +102,8 @@ func setup_3d_view(cid: String) -> void:
 	cam.current = true
 
 	sprite.texture = vp.get_texture()
-	sprite.scale = Vector2(0.5, 0.5)
-	sprite.position.y = -69.0
+	sprite.scale = Vector2(0.58, 0.58)
+	sprite.position.y = -58.0
 	sprite.flip_h = false
 
 
@@ -103,7 +114,7 @@ func _process(delta: float) -> void:
 	var bob: float = -abs(sin(phase)) * 5.0 * move_amt + sin(t * 2.0 + seed) * 1.2
 	var hover: float = 0.0
 	if char_id == "fairy":
-		hover = -(16.0 + sin(t * 3.0 + seed) * 3.0)
+		hover = -(26.0 + sin(t * 3.0 + seed) * 3.0)
 	sprite.offset = Vector2(0, bob + hover)
 
 	if hero != null:
@@ -111,7 +122,8 @@ func _process(delta: float) -> void:
 		hero.set("move_amount", move_amt * 1.6)
 		if char_id != "ork":
 			hero.set("swimming", swimming)
-		var target_yaw: float = 0.55 if face < 0 else -0.3
+		# Морда всегда к камере (лёгкий разворот в сторону движения), спиной не стоят.
+		var target_yaw: float = 0.32 if face < 0 else -0.32
 		var target_wrap_x: float = 0.0
 		var target_wrap_y: float = 0.0
 		if swimming and char_id != "fairy":
