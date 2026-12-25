@@ -328,7 +328,7 @@ func _rebuild_player_cards() -> void:
 			tb.texture_normal = load("res://assets/%s.jpg" % cid) as Texture2D
 			tb.custom_minimum_size = Vector2(110, 118)
 			tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
+			tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 			tb.focus_mode = Control.FOCUS_NONE
 			tb.pressed.connect(Callable(self, "_on_char_selected").bind(i, cid))
 			inner.add_child(tb)
