@@ -6,8 +6,10 @@ extends Node2D
 const ORC_SCRIPT = preload("res://scripts/orc_barbarian.gd")
 const HERO_SCRIPT = preload("res://scripts/hero3d.gd")
 const GLB_HERO_SCRIPT = preload("res://scripts/glb_hero.gd")
-## Пилот готовой GLB-модели: фея со Sketchfab (CC BY). Если файла нет — процедурная фея.
+## Пилот готовой GLB-модели феи (Pengcut, CC BY). Если файла нет — процедурная фея.
 const FAIRY_GLB_PATH := "res://assets/models/fairy.glb"
+## Пилот эльфа, сгенерированного из нашего портрета (рельеф + риг + клипы Pengcut).
+const ELF_GLB_PATH := "res://assets/models/elf.glb"
 
 var phase: float = 0.0
 var move_amt: float = 0.0
@@ -73,6 +75,9 @@ func setup_3d_view(cid: String) -> void:
 	if cid == "ork":
 		hero.set_script(ORC_SCRIPT)
 	elif cid == "fairy" and ResourceLoader.exists(FAIRY_GLB_PATH):
+		hero.set_script(GLB_HERO_SCRIPT)
+		hero.set("species", cid)
+	elif cid == "elf" and ResourceLoader.exists(ELF_GLB_PATH):
 		hero.set_script(GLB_HERO_SCRIPT)
 		hero.set("species", cid)
 	else:

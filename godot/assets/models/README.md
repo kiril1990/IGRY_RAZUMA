@@ -17,3 +17,17 @@
   https://sketchfab.com/3d-models/cute-fairy---rigged---free-47989df411d542ca81d3eaf7698bbe87
 - Cartoon/Forest Fairy (Mint, CC0, статичные меши без рига):
   https://mint.gg/free-3d-models/collection/elves-and-fairies
+
+## Elf pilot (image-to-3D style, generated locally)
+
+`elf.glb` — пилот «сгенерированного из портрета» эльфа для сравнения с феей:
+
+- Меш построен из нашего портрета `godot/assets/elf-cutout.png`: силуэт -> рельефная
+  сетка с текстурой портрета (front/back + боковые стенки), ~6.2k треугольников.
+- Риг и анимации Idle/Walk/Run взяты от Pengcut **Mirwen** (CC BY 4.0, тот же пакет
+  `pengcut-models-3`): кости Hips/Spine/.../Head, веса расставлены по анатомическим
+  зонам портрета (руки/ноги/торс/голова), клипы подходят без ретаргета.
+- Ограничение пилота: модель плоская сбоку (рельеф ~0.19 ед. толщиной) — в профиль
+  при плавании виден «картон». Настоящий нейросетевой image-to-3D (Meshy/Tripo)
+  из песочницы недоступен; тот же интерфейс `move_amount`/`swimming` подхватит
+  любой GLB по этому пути. Чтобы вернуть процедурного эльфа — удали файл.
