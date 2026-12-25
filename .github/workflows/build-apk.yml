@@ -48,6 +48,19 @@ jobs:
           mv templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
           godot --version
 
+      - name: Configure Godot editor settings (Android SDK + keystore)
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK=$SDK JAVA_HOME=$JAVA_HOME"
+          ls "$SDK" | head -20
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkey -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1 || true
+          fi
+          cp -f "$HOME/.android/debug.keystore" godot/debug.keystore || true
+          printf '%s\n' '[gd_resource type="EditorSettings" load_steps=2 format=3]' '' '[resource]' "export/android/android_sdk_path = \"$SDK\"" "export/android/debug_keystore = \"$HOME/.android/debug.keystore\"" 'export/android/debug_keystore_pass = "android"' 'export/android/debug_user = "androiddebugkey"' "export/android/release_keystore = \"$HOME/.android/debug.keystore\"" 'export/android/release_keystore_pass = "android"' 'export/android/release_user = "androiddebugkey"' "export/android/java_sdk_path = \"$JAVA_HOME\"" > "$HOME/.config/godot/editor_settings-4.3.tres"
+          cat "$HOME/.config/godot/editor_settings-4.3.tres"
+
       - name: Import project
         working-directory: godot
         run: godot --headless --import
@@ -62,6 +75,8 @@ jobs:
           tail -60 export.log
           awk '/configuration errors/{f=1;next} f&&NF{print; c++} c>=14{exit}' export.log | while IFS= read -r line; do echo "::error::$line"; done || true
           tail -25 export.log | while IFS= read -r line; do echo "::notice::$line"; done || true
+          grep -iE 'error|fail|cannot|missing|invalid|not found|does not|must' export.log | head -25 | cut -c1-160 | paste -sd'~' > /tmp/errblob.txt || true
+          echo "::error title=EXPORTLOG::$(cat /tmp/errblob.txt 2>/dev/null)"
           exit $code
 
       - name: Upload export log
