@@ -25,6 +25,8 @@ jobs:
         with:
           ref: arena/a1ae6a67-vector
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
