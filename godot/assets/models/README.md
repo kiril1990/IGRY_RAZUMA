@@ -1,16 +1,19 @@
 # GLB heroes (pilot)
 
-`fairy.glb` — готовая бесплатная модель феи (пилот перевода героев на GLB):
+`fairy.glb` — готовая бесплатная модель для пилота феи:
 
-- Cute Fairy _ Rigged _ Free by **NABEEL619** (Sketchfab)
-- Лицензия: **CC BY 4.0** — требуется указание авторства (этот файл и есть credits).
-- Источник: https://sketchfab.com/3d-models/cute-fairy---rigged---free-47989df411d542ca81d3eaf7698bbe87
-- 18.8k треугольников, риг ReadyPlayerMe, крылья.
+- **Choral Star Girl** из набора Pengcut (npm: `pengcut-models-1`, файл `glb/choral-star-girl-base.glb`)
+- Лицензия: **CC BY 4.0** (Pengcut, https://pengcut.com) — указание авторства обязательно, этот файл и есть credits.
+- Что это: ригнутый гуманоид (кости Hips/Spine/Spine1/Spine2/Neck/Head/...), ~4.9k треугольников,
+  вершинные цвета, анимации Idle/Walk/Run, лицо с глазами. Своих крыльев у модели нет —
+  крылья добавляет код (`glb_hero.gd`): два полупрозрачных крыла с золотыми прожилками
+  на кости Spine2, взмахи в полёте.
 
-Как интегрируется: `player.gd` ищет `res://assets/models/fairy.glb`; если файл
-есть — фея берётся из GLB (`glb_hero.gd` анимирует её по костям), если нет —
-автоматически используется процедурная фея из `hero3d.gd`.
+Как интегрируется: `player.gd` ищет `res://assets/models/fairy.glb`; если файл есть —
+фея берётся из GLB (`glb_hero.gd`), если нет — автоматически процедурная фея из `hero3d.gd`.
 
-Альтернатива без аккаунта (CC0, статичная модель без рига):
-Cartoon Fairy Character / Forest Fairy Character с Mint —
-https://mint.gg/free-3d-models/collection/elves-and-fairies
+Альтернативы на будущее (тот же интерфейс `move_amount`/`swimming`):
+- Cute Fairy _ Rigged _ Free by NABEEL619 (Sketchfab, CC BY, риг ReadyPlayerMe, свои крылья):
+  https://sketchfab.com/3d-models/cute-fairy---rigged---free-47989df411d542ca81d3eaf7698bbe87
+- Cartoon/Forest Fairy (Mint, CC0, статичные меши без рига):
+  https://mint.gg/free-3d-models/collection/elves-and-fairies

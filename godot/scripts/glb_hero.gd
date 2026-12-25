@@ -4,7 +4,8 @@ extends Node3D
 ## взмахи крыльев, дыхание, покачивание рук/ног, взгляд головы, моргание
 ## (морфы, если есть), плюс покачивание корпуса. Если в GLB есть свои
 ## анимационные клипы (полёт/idle) — играет их и добавляет только боб и моргание.
-## Модель: Cute Fairy by NABEel619 (Sketchfab), CC BY 4.0 — см. CREDITS в репозитории.
+## Модель пилота: Choral Star Girl (Pengcut, CC BY 4.0) + процедурные крылья
+## на кости Spine2 (у модели своих крыльев нет) — см. assets/models/README.md.
 
 const MODEL_PATH := "res://assets/models/fairy.glb"
 const TARGET_H := 2.5
@@ -43,6 +44,10 @@ var _b_foot_r: int = -1
 var _wing_bones: Array = []  # [bone_index, side_sign, depth_factor]
 var _blink_morphs: Array = []  # [MeshInstance3D, blend_index]
 var _smile_morphs: Array = []
+var _clip_idle: String = ""
+var _clip_walk: String = ""
+var _wing_pivot_l: Node3D = null
+var _wing_pivot_r: Node3D = null
 
 
 func _ready() -> void:
@@ -153,12 +158,15 @@ func _find_parts() -> void:
 			elif bname.contains("smile"):
 				_smile_morphs.append([mi, bi])
 
+	if _wing_bones.is_empty() and species == "fairy":
+		_add_procedural_wings()
+
 
 func _face_yaw() -> float:
 	# Крылья крепятся к спине: вектор голова→крылья — «назад». Разворачиваем
 	# модель так, чтобы спина смотрела от камеры (+Z в пространстве SubViewport).
 	if _skel == null or _b_head < 0 or _wing_bones.is_empty():
-		return PI  # glTF-модель смотрит в +Z; камере нужна морда в -Z.
+		return 0.0  # Godot-импортёр сам разворачивает glTF мордой в -Z (к камере).
 	var head_pos: Vector3 = _skel.get_bone_global_rest(_b_head).origin
 	var wing_avg := Vector3.ZERO
 	for wb in _wing_bones:
@@ -167,7 +175,7 @@ func _face_yaw() -> float:
 	var back: Vector3 = wing_avg - head_pos
 	back.y = 0.0
 	if back.length() < 0.01:
-		return PI
+		return 0.0
 	return atan2(-back.x, back.z)
 
 
@@ -203,22 +211,102 @@ func _normalize() -> void:
 func _setup_clip() -> void:
 	if _player == null:
 		return
-	var anims: PackedStringArray = _player.get_animation_list()
-	var chosen: String = ""
-	for want in ["fly", "hover", "float", "idle", "ring"]:
-		for a in anims:
-			if a.to_lower().contains(want):
-				chosen = a
-				break
-		if chosen != "":
-			break
-	if chosen == "":
+	for a in _player.get_animation_list():
+		var low: String = a.to_lower()
+		if _clip_idle == "" and (low.contains("idle") or low.contains("hover") or low.contains("float") or low.contains("fly")):
+			_clip_idle = a
+		if _clip_walk == "" and low.contains("walk"):
+			_clip_walk = a
+	if _clip_idle == "" and _clip_walk == "":
 		return
-	var anim: Animation = _player.get_animation(chosen)
+	var anim: Animation = _player.get_animation(_clip_idle if _clip_idle != "" else _clip_walk)
 	if anim != null:
 		anim.loop_mode = Animation.LOOP_LINEAR
-	_player.play(chosen)
+	_player.play(_clip_idle if _clip_idle != "" else _clip_walk)
 	_clip_mode = true
+
+
+func _wing_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.72, 0.9, 1.0, 0.5)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 0.25
+	m.metallic = 0.1
+	return m
+
+
+func _gold_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.95, 0.78, 0.3)
+	m.roughness = 0.35
+	m.metallic = 0.8
+	return m
+
+
+func _make_wing(side: float, pivot: Node3D, mat: Material, gold: Material) -> void:
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 20
+	sm.rings = 10
+	var upper := MeshInstance3D.new()
+	upper.mesh = sm
+	upper.material_override = mat
+	upper.position = Vector3(side * 0.82, 0.3, 0.05)
+	upper.scale = Vector3(1.55, 0.72, 0.07)
+	upper.rotation.z = side * 0.32
+	pivot.add_child(upper)
+	var lower := MeshInstance3D.new()
+	lower.mesh = sm
+	lower.material_override = mat
+	lower.position = Vector3(side * 0.58, -0.22, 0.07)
+	lower.scale = Vector3(1.0, 0.5, 0.07)
+	lower.rotation.z = -side * 0.38
+	pivot.add_child(lower)
+	var cm := CapsuleMesh.new()
+	cm.radius = 0.014
+	cm.height = 1.5
+	var vein1 := MeshInstance3D.new()
+	vein1.mesh = cm
+	vein1.material_override = gold
+	vein1.position = Vector3(side * 0.75, 0.3, 0.09)
+	vein1.rotation.z = -side * 1.25
+	pivot.add_child(vein1)
+	var cm2 := CapsuleMesh.new()
+	cm2.radius = 0.011
+	cm2.height = 1.0
+	var vein2 := MeshInstance3D.new()
+	vein2.mesh = cm2
+	vein2.material_override = gold
+	vein2.position = Vector3(side * 0.52, -0.2, 0.11)
+	vein2.rotation.z = -side * 1.95
+	pivot.add_child(vein2)
+
+
+func _add_procedural_wings() -> void:
+	if _skel == null:
+		return
+	var bi: int = _b_chest if _b_chest >= 0 else _b_spine
+	if bi < 0:
+		return
+	var attach := BoneAttachment3D.new()
+	_skel.add_child(attach)
+	attach.bone_name = StringName(_skel.get_bone_name(bi))
+	var rest: Transform3D = _skel.get_bone_global_rest(bi)
+	# Спина у импортированной модели смотрит в +Z (морда в -Z, к камере).
+	var desired := Transform3D(Basis(), rest.origin + Vector3(0.0, 0.07, 0.17))
+	attach.transform = rest.affine_inverse() * desired
+	var mat: Material = _wing_material()
+	var gold: Material = _gold_material()
+	_wing_pivot_l = Node3D.new()
+	_wing_pivot_l.position = Vector3(-0.09, 0.0, 0.0)
+	attach.add_child(_wing_pivot_l)
+	_make_wing(-1.0, _wing_pivot_l, mat, gold)
+	_wing_pivot_r = Node3D.new()
+	_wing_pivot_r.position = Vector3(0.09, 0.0, 0.0)
+	attach.add_child(_wing_pivot_r)
+	_make_wing(1.0, _wing_pivot_r, mat, gold)
 
 
 func _pose_bone(idx: int, axis: Vector3, angle: float) -> void:
@@ -276,6 +364,18 @@ func _process(delta: float) -> void:
 		var flap: float = sin(flap_ph) * (0.5 + 0.25 * k)
 		for wb in _wing_bones:
 			_pose_bone(int(wb[0]), Vector3.BACK, flap * float(wb[1]) * float(wb[2]))
+
+	# Наземные герои (не фея): ходьба по клипу при движении, idle на месте.
+	if _player != null and _clip_mode and species != "fairy":
+		var want: String = _clip_walk if (k > 0.15 and _clip_walk != "") else _clip_idle
+		if want != "" and _player.current_animation != want:
+			_player.play(want, 0.25)
+
+	# Взмахи процедурных крыльев (узлы, не кости — работают и поверх клипов).
+	if _wing_pivot_l != null and _wing_pivot_r != null:
+		var flap: float = sin(t * (10.0 + 6.0 * k)) * 0.5
+		_wing_pivot_r.rotation.z = flap
+		_wing_pivot_l.rotation.z = -flap
 
 	# Моргание и лёгкая улыбка морфов (если модель их поддерживает).
 	var blink_t: float = fposmod(t + 1.7, 3.7)
