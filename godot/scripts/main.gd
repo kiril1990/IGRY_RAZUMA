@@ -780,7 +780,7 @@ func _ellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
 
 
 func _thick_line(a: Vector2, b: Vector2, w: float, col: Color) -> void:
-	draw_line(a, b, w, col, true)
+	draw_line(a, b, col, w, true)
 
 
 func _poly(points: Array, col: Color) -> void:
@@ -946,7 +946,7 @@ func _draw_prop(pr, t: float) -> void:
 			var wall := Rect2(pos + Vector2(-70, -58) * sc, Vector2(140, 66) * sc)
 			draw_rect(wall, Color(0.48, 0.33, 0.2))
 			for i in range(4):
-				draw_line(pos + Vector2(-70, -44 + float(i) * 16.0) * sc, pos + Vector2(70, -44 + float(i) * 16.0) * sc, 2.0 * sc, Color(0.38, 0.25, 0.15))
+				draw_line(pos + Vector2(-70, -44 + float(i) * 16.0) * sc, pos + Vector2(70, -44 + float(i) * 16.0) * sc, Color(0.38, 0.25, 0.15), 2.0 * sc)
 			var chim := Rect2(pos + Vector2(38, -96) * sc, Vector2(18, 40) * sc)
 			draw_rect(chim, Color(0.45, 0.42, 0.4))
 			var smokec: Vector2 = pos + Vector2(47, -100) * sc
