@@ -556,8 +556,8 @@ function defaultStoneWorld() {
 function spawnCampPoint() {
   const s1 = CELL_POINTS[0] || [240, 5076];
   return {
-    x: Math.max(120, Math.min(WORLD_W - 120, s1[0] - 330)),
-    y: Math.max(120, Math.min(WORLD_H - 120, s1[1] - 520))
+    x: Math.max(110, Math.min(WORLD_W - 110, s1[0] - 160)),
+    y: Math.max(120, Math.min(WORLD_H - 120, s1[1] - 40))
   };
 }
 function spawnPointFor(i) {
@@ -592,12 +592,13 @@ let worldT = 0;
 const PROP_RADIUS = {
   palm: 16, pine: 15, tree: 17, cactus: 12, rock: 20, deadBush: 11, bones: 10,
   stalagmite: 16, crystal: 13, brazier: 12, coral: 12, runestone: 15,
-  obelisk: 17, tent: 30, cabin: 42, hut: 40, campfire: 20, portal: 60, floatRock: 0
+  obelisk: 17, tent: 30, cabin: 42, hut: 40, campfire: 20, portal: 60, floatRock: 0, pyramid: 72
 };
 function genProps(stones) {
   const rng = mulberry32(987654321);
   const props = [];
   const camp = spawnCampPoint();
+  const pyr = { x: camp.x + 35, y: camp.y - 256 }; // большая пирамида за лагерем
   const nearStone = (x, y, d) => stones.some(s => Math.hypot(s[0] - x, s[1] - y) < d);
   const nearProp = (x, y, d) => props.some(pr => Math.hypot(pr.x - x, pr.y - y) < d);
   const pathPts = [[camp.x, camp.y], ...stones];
@@ -638,6 +639,7 @@ function genProps(stones) {
         const y = ZONE_TOP(zi) + 70 + rng() * (ZONE_H - 140);
         if (nearStone(x, y, 158) || nearProp(x, y, 68) || distToPath(x, y) < 85) continue;
         if (Math.hypot(x - camp.x, y - camp.y) < 190) continue;
+        if (Math.hypot(x - pyr.x, y - pyr.y) < 215) continue;
         let type;
         if (zi === 3) {
           const inWater = y < shoreYAt(x) - 40;
@@ -655,10 +657,9 @@ function genProps(stones) {
   }
   // Рукотворные места: лагерь старта, хижины, портал финиша, жаровни у пещерных камней
   add("campfire", camp.x, camp.y, 1.25);
-  add("tent", Math.max(80, camp.x - 50), camp.y + 122, 1.1);
-  add("tent", Math.min(WORLD_W - 80, camp.x + 230), camp.y, 1.1);
-  add("brazier", Math.max(60, camp.x - 55), camp.y, 1);
-  add("brazier", Math.min(WORLD_W - 60, camp.x + 55), camp.y, 1);
+  add("pyramid", pyr.x, pyr.y, 0.8);
+  add("brazier", Math.max(50, pyr.x - 62), pyr.y + 42, 1);
+  add("brazier", Math.min(WORLD_W - 50, pyr.x + 62), pyr.y + 42, 1);
   add("cabin", 430, ZONE_TOP(1) + 625, 1.35);
   add("hut", 2254, shoreYAt(2254) + 304, 1.3);
   add("portal", Math.min(WORLD_W - 120, stones[149][0] + 240), Math.max(190, stones[149][1] - 175), 1.3);
@@ -1866,6 +1867,91 @@ function drawProp(ctx, pr, t) {
       });
       ctx.fillStyle = "#ffe3ee";
       branches.forEach(([, , x2, y2]) => { ctx.beginPath(); ctx.arc(x2 + sway * .6, y2, 3, 0, Math.PI * 2); ctx.fill(); });
+      break;
+    }
+    case "pyramid": {
+      const W2 = 135, H = 190, apexX = -16;
+      ctx.fillStyle = "rgba(20,12,4,.35)";
+      ctx.beginPath(); ctx.ellipse(0, 6, W2 + 14, 15, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = linGrad(ctx, apexX, -H, -W2, 0, [[0, "#e8c88a"], [.6, "#d9ae66"], [1, "#c2944e"]]);
+      ctx.beginPath();
+      ctx.moveTo(apexX, -H);
+      ctx.lineTo(-W2, 0);
+      ctx.lineTo(26, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = linGrad(ctx, apexX, -H, W2, 0, [[0, "#b98a4a"], [1, "#8a622c"]]);
+      ctx.beginPath();
+      ctx.moveTo(apexX, -H);
+      ctx.lineTo(26, 0);
+      ctx.lineTo(W2, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(110,78,35,.35)"; ctx.lineWidth = 1.6;
+      for (let i = 1; i <= 5; i++) {
+        const yy = -H + i * (H / 6), f = i / 6;
+        ctx.beginPath();
+        ctx.moveTo(apexX + (-W2 - apexX) * f, yy);
+        ctx.lineTo(apexX + (26 - apexX) * f, yy);
+        ctx.moveTo(apexX + (26 - apexX) * f, yy);
+        ctx.lineTo(apexX + (W2 - apexX) * f, yy);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = "rgba(110,78,35,.22)";
+      for (let i = 1; i <= 4; i++) {
+        const fx = -W2 + i * (W2 * 2 / 5);
+        if (fx > 26) continue;
+        ctx.beginPath(); ctx.moveTo(fx, -6); ctx.lineTo(apexX + (fx - apexX) * .25, -H * .72); ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(232,200,138,.55)";
+      ctx.beginPath();
+      ctx.moveTo(-W2 - 4, 0);
+      ctx.quadraticCurveTo(-40, 9, 26, 2);
+      ctx.quadraticCurveTo(80, 10, W2 + 6, 0);
+      ctx.quadraticCurveTo(40, -5, -W2 - 4, 0);
+      ctx.closePath(); ctx.fill();
+      // Вход с рамой, свечением и ступенями
+      ctx.fillStyle = "#8a6a3c";
+      ctx.beginPath();
+      ctx.moveTo(-26, 0); ctx.lineTo(-19, -58); ctx.lineTo(19, -58); ctx.lineTo(26, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = linGrad(ctx, 0, -56, 0, 0, [[0, "#1c1006"], [.7, "#2e1c0a"], [1, "#4a2c12"]]);
+      ctx.beginPath();
+      ctx.moveTo(-20, 0); ctx.lineTo(-14, -52); ctx.lineTo(14, -52); ctx.lineTo(20, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "rgba(255,170,80,.20)";
+      ctx.beginPath(); ctx.ellipse(0, -6, 13, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(240,210,150,.7)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(-19, -58); ctx.lineTo(19, -58); ctx.stroke();
+      ctx.fillStyle = "#8a6a3c";
+      ctx.fillRect(-30, 0, 60, 5);
+      ctx.fillStyle = "#a37c40";
+      ctx.fillRect(-38, 5, 76, 5);
+      ctx.fillStyle = "#b98d4c";
+      ctx.beginPath(); ctx.ellipse(0, 13, 46, 6, 0, 0, Math.PI); ctx.fill();
+      // Обелиски по бокам входа
+      [-58, 58].forEach(ox => {
+        ctx.fillStyle = "#caa25e";
+        ctx.beginPath();
+        ctx.moveTo(ox - 7, 0); ctx.lineTo(ox - 5, -52); ctx.lineTo(ox, -62); ctx.lineTo(ox + 5, -52); ctx.lineTo(ox + 7, 0);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = "rgba(110,78,35,.4)"; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(ox - 5.4, -20); ctx.lineTo(ox + 5.4, -20); ctx.moveTo(ox - 4.6, -34); ctx.lineTo(ox + 4.6, -34); ctx.stroke();
+        ctx.fillStyle = "rgba(245,220,160,.85)";
+        ctx.beginPath(); ctx.moveTo(ox - 5, -52); ctx.lineTo(ox, -62); ctx.lineTo(ox + 5, -52); ctx.closePath(); ctx.fill();
+      });
+      // Иероглифы у входа
+      ctx.fillStyle = "rgba(96,66,28,.65)";
+      [-44, -38, 38, 44].forEach(gx => {
+        ctx.beginPath(); ctx.arc(gx, -30, 2.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(gx - 1, -44, 2, 9);
+        ctx.beginPath(); ctx.arc(gx, -50, 1.8, 0, Math.PI * 2); ctx.fill();
+      });
+      // Золотая верхушка
+      ctx.fillStyle = linGrad(ctx, apexX - 6, -H, apexX + 8, -H + 20, [[0, "#f6dc9a"], [1, "#c9982f"]]);
+      ctx.beginPath();
+      ctx.moveTo(apexX - 11, -H + 16);
+      ctx.lineTo(apexX, -H - 2);
+      ctx.lineTo(apexX + 11, -H + 16);
+      ctx.closePath(); ctx.fill();
       break;
     }
     case "floatRock": {
