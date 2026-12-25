@@ -41,6 +41,9 @@ var joy_base: Panel
 var joy_knob: Panel
 var dice_dots: Array = []
 var dice_empty_label: Label
+var _dice_timer: Timer
+var _dice_ticks: int = 0
+var _dice_final: int = 0
 var modal_root: Control
 var modal_text: Label
 var modal_buttons: VBoxContainer
@@ -90,7 +93,7 @@ func _panel_style() -> StyleBoxFlat:
 
 
 func _card_style() -> StyleBoxFlat:
-	return _style(Color(0.08, 0.04, 0.16, 0.90), Color(1, 1, 1, 0.16), 1, 14, 12)
+	return _style(Color(0.08, 0.04, 0.16, 0.90), Color(1, 1, 1, 0.16), 1, 14, 10)
 
 
 func _choice_style(selected: bool) -> StyleBoxFlat:
@@ -286,9 +289,10 @@ func _rebuild_player_cards() -> void:
 		var card := PanelContainer.new()
 		card.add_theme_stylebox_override("panel", _card_style())
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		cards_box.add_child(card)
 		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 8)
+		vb.add_theme_constant_override("separation", 6)
 		card.add_child(vb)
 
 		vb.add_child(_label(_display_name(i), 19, Color(0.98, 0.85, 0.55)))
@@ -302,7 +306,7 @@ func _rebuild_player_cards() -> void:
 			gb.toggle_mode = true
 			gb.button_group = grp
 			gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			gb.custom_minimum_size = Vector2(0, 46)
+			gb.custom_minimum_size = Vector2(0, 42)
 			gb.add_theme_stylebox_override("pressed", _gold_pressed_style())
 			gb.add_theme_color_override("font_pressed_color", Color(0.16, 0.08, 0.05))
 			gb.set_pressed_no_signal(gender == g)
@@ -326,7 +330,7 @@ func _rebuild_player_cards() -> void:
 			panel.add_child(inner)
 			var tb := TextureButton.new()
 			tb.texture_normal = load("res://assets/%s.jpg" % cid) as Texture2D
-			tb.custom_minimum_size = Vector2(110, 118)
+			tb.custom_minimum_size = Vector2(118, 92)
 			tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 			tb.expand_ignore_size = true
@@ -471,6 +475,11 @@ func _build_dice_face(parent: Container) -> void:
 	dice_empty_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	face.add_child(dice_empty_label)
 
+	_dice_timer = Timer.new()
+	_dice_timer.wait_time = 0.07
+	_dice_timer.timeout.connect(_on_dice_anim_tick)
+	add_child(_dice_timer)
+
 
 func _build_modal() -> void:
 	var o := _make_overlay()
@@ -554,6 +563,22 @@ func set_dice_roll(value: int) -> void:
 	for idx in range(dice_dots.size()):
 		(dice_dots[idx] as Control).visible = idx in active
 	dice_empty_label.visible = active.is_empty()
+
+
+func animate_dice_roll(final_value: int) -> void:
+	_dice_final = final_value
+	_dice_ticks = 7
+	if _dice_timer != null:
+		_dice_timer.start()
+
+
+func _on_dice_anim_tick() -> void:
+	if _dice_ticks > 0:
+		_dice_ticks -= 1
+		set_dice_roll(randi_range(1, 6))
+	else:
+		set_dice_roll(_dice_final)
+		_dice_timer.stop()
 
 
 func set_dice_enabled(v: bool) -> void:

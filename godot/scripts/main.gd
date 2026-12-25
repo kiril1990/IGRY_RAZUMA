@@ -127,6 +127,8 @@ func _on_start(configs: Array) -> void:
 		add_child(node)
 		node.position = camp + offs[i % offs.size()] + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6))
 		node.set_character(String(cfg["char"]))
+		if String(cfg["char"]) == "ork":
+			node.setup_orc_view()
 		players.append({
 			"node": node, "name": String(cfg["name"]),
 			"char": String(cfg["char"]), "pos": 0, "face": 1,
@@ -170,7 +172,7 @@ func _on_dice() -> void:
 		dest = 150 - (dest - 150)
 	pending_pos = dest
 	pending_silent = false
-	$UILayer.set_dice_roll(roll)
+	$UILayer.animate_dice_roll(roll)
 	$UILayer.set_dice_enabled(false)
 	$UILayer.set_hint("Выпало %d · камень %d — идите к нему пешком" % [roll, dest])
 
@@ -322,7 +324,19 @@ func _process(delta: float) -> void:
 		cam_center = cam_center.lerp(goal, minf(1.0, delta * 6.0))
 
 	var vp: Vector2 = get_viewport_rect().size
-	transform = Transform2D(0.0, Vector2(zoom, zoom), 0.0, vp * 0.5 - cam_center * zoom)
+	zoom = clampf(vp.x / 850.0, 0.6, 1.5)
+	var view_size: Vector2 = vp / zoom
+	var render_center: Vector2 = cam_center
+	var half_view: Vector2 = view_size * 0.5
+	if view_size.x >= WORLD_W:
+		render_center.x = WORLD_W * 0.5
+	else:
+		render_center.x = clampf(render_center.x, half_view.x, WORLD_W - half_view.x)
+	if view_size.y >= WORLD_H:
+		render_center.y = WORLD_H * 0.5
+	else:
+		render_center.y = clampf(render_center.y, half_view.y, WORLD_H - half_view.y)
+	transform = Transform2D(0.0, Vector2(zoom, zoom), 0.0, vp * 0.5 - render_center * zoom)
 
 	if started and not players.is_empty() and pending_pos != -2:
 		var p: Dictionary = players[current]
@@ -344,6 +358,7 @@ func _process(delta: float) -> void:
 		node.phase += moved * 0.052
 		node.move_amt = lerpf(node.move_amt, 1.0 if moved > 0.01 else 0.0, minf(1.0, delta * 9.0))
 		node.face = int(p["face"])
+		node.swimming = in_water_at(node.position.x, node.position.y) and String(p["char"]) != "fairy"
 		_check_arrival()
 	queue_redraw()
 
