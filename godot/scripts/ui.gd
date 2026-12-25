@@ -31,7 +31,7 @@ const DICE_DOTS := {
 const SETTINGS_PATH := "user://settings.cfg"
 
 var setup_panel: PanelContainer
-var cards_box: VBoxContainer
+var cards_box: GridContainer
 var hud: Control
 var status_box: HBoxContainer
 var hint_panel: PanelContainer
@@ -252,9 +252,11 @@ func _build_setup() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(scroll)
-	cards_box = VBoxContainer.new()
+	cards_box = GridContainer.new()
 	cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cards_box.add_theme_constant_override("separation", 12)
+	cards_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cards_box.add_theme_constant_override("h_separation", 12)
+	cards_box.add_theme_constant_override("v_separation", 12)
 	scroll.add_child(cards_box)
 
 	var row_btns := HBoxContainer.new()
@@ -284,13 +286,22 @@ func _rebuild_player_cards() -> void:
 		return
 	_clear_box(cards_box)
 	char_panels.clear()
+	# Квадратные карточки: 2 игрока — рядом в ряд, 4 — второй ряд ниже первых двух.
+	var vp_size: Vector2 = get_viewport().get_visible_rect().size
+	var cols: int = 2 if player_count >= 2 else 1
+	cards_box.columns = cols
+	var rows: int = int(ceil(float(player_count) / float(cols)))
+	var avail_h: float = maxf(vp_size.y - 250.0, 220.0)
+	var width_cap: float = vp_size.x * (0.44 if cols == 2 else 0.62)
+	var side: float = clampf(minf(width_cap, avail_h / float(maxi(rows, 1))), 200.0, 460.0)
+	var tex_h: float = clampf(side * 0.32, 64.0, 120.0)
 	for i in range(player_count):
 		var gender: int = int(player_genders[i])
 		var card := PanelContainer.new()
-		card.custom_minimum_size = Vector2(0, 248)
+		card.custom_minimum_size = Vector2(side, side)
 		card.add_theme_stylebox_override("panel", _card_style())
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		cards_box.add_child(card)
 		var vb := VBoxContainer.new()
 		vb.add_theme_constant_override("separation", 6)
@@ -315,6 +326,7 @@ func _rebuild_player_cards() -> void:
 			gender_row.add_child(gb)
 
 		var choices := HBoxContainer.new()
+		choices.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		choices.add_theme_constant_override("separation", 10)
 		vb.add_child(choices)
 		var panel_map: Dictionary = {}
@@ -323,9 +335,9 @@ func _rebuild_player_cards() -> void:
 				continue
 			var cid: String = String(c["id"])
 			var panel := PanelContainer.new()
-			panel.custom_minimum_size = Vector2(0, 150)
+			panel.custom_minimum_size = Vector2(0, tex_h + 36.0)
 			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			panel.add_theme_stylebox_override("panel", _choice_style(cid == String(player_chars[i])))
 			choices.add_child(panel)
 			var inner := VBoxContainer.new()
@@ -333,7 +345,8 @@ func _rebuild_player_cards() -> void:
 			panel.add_child(inner)
 			var tex := TextureRect.new()
 			tex.texture = load("res://assets/%s.jpg" % cid) as Texture2D
-			tex.custom_minimum_size = Vector2(120, 96)
+			tex.custom_minimum_size = Vector2(40, tex_h)
+			tex.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			tex.mouse_filter = Control.MOUSE_FILTER_IGNORE

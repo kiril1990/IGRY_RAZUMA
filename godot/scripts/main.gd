@@ -46,7 +46,7 @@ func _ready() -> void:
 	font = ThemeDB.fallback_font
 	_build_stones()
 	camp = _camp_point()
-	pyr = camp + Vector2(0, -110)
+	pyr = Vector2(clampf(stones[0].x - 36.0, 110.0, WORLD_W - 110.0), clampf(stones[0].y - 128.0, 120.0, WORLD_H - 120.0))
 	for b in range(0, 150, 20):
 		traps[b + rng.randi_range(1, 20)] = true
 	_build_scenery()
@@ -629,16 +629,34 @@ func _draw_sparkles(rect: Rect2, col: Color, count: int, t: float, seedv: float)
 
 
 func _draw_zone_seams(t: float) -> void:
-	# Дымка на границах зон + дрейфующие облачка тумана: зоны стыкуются мягко,
-	# как в «живом мире» веб-версии.
-	for zi in range(1, 5):
+	# Плавный рельеф между зонами: у каждого стыка две градиентные вуали —
+	# цвет соседней зоны растворяется в текущей (полоса 340px), силуэты
+	# дюн/пиков/берега перетекают друг в друга вместо жёсткой линии.
+	# Плюс дрейфующая дымка тумана.
+	var band: float = 340.0
+	var strips: int = 18
+	var lower_cols: Array[Color] = [Color("#6b4a7a"), Color("#4a3566"), Color("#241a2e"), Color("#4a6fb5")]
+	var upper_cols: Array[Color] = [Color("#46455f"), Color("#3d2c4a"), Color("#ecc98f"), Color("#32135c")]
+	for zi in range(4):
 		var seam_y: float = zone_top(zi)
-		for k in range(6):
-			var off: float = -90.0 + float(k) * 30.0
-			var a: float = 0.10 * (1.0 - absf(float(k) - 2.5) / 3.0)
-			draw_rect(Rect2(0, seam_y + off, WORLD_W, 31.0), Color(1, 1, 1, a))
+		var lc: Color = lower_cols[zi]
+		var uc: Color = upper_cols[zi]
+		for k in range(strips):
+			var f0: float = float(k) / float(strips)
+			var f1: float = float(k + 1) / float(strips)
+			var mid: float = (f0 + f1) * 0.5
+			var a: float = 0.82 * pow(1.0 - mid, 1.7)
+			var cu: Color = lc
+			cu.a = a
+			draw_rect(Rect2(0, seam_y - band * f1, WORLD_W, band * (f1 - f0) + 1.0), cu)
+			var cd: Color = uc
+			cd.a = a
+			draw_rect(Rect2(0, seam_y + band * f0, WORLD_W, band * (f1 - f0) + 1.0), cd)
+		var bridge: Color = lc.lerp(uc, 0.5)
+		bridge.a = 0.8
+		draw_rect(Rect2(0, seam_y - band * 0.09, WORLD_W, band * 0.18), bridge)
 		for j in range(4):
-			var h1: float = _hash01(float(zi) * 31.0 + float(j) * 7.7)
+			var h1: float = _hash01(float(zi + 1) * 31.0 + float(j) * 7.7)
 			var speed: float = (9.0 + float(j) * 4.0) * (1.0 if j % 2 == 0 else -1.0)
 			var mx: float = fposmod(h1 * WORLD_W + t * speed, WORLD_W)
 			var my: float = seam_y + (h1 - 0.5) * 130.0 + sin(t * 0.35 + float(j) * 1.9 + float(zi)) * 9.0

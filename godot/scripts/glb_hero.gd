@@ -166,7 +166,7 @@ func _face_yaw() -> float:
 	# Крылья крепятся к спине: вектор голова→крылья — «назад». Разворачиваем
 	# модель так, чтобы спина смотрела от камеры (+Z в пространстве SubViewport).
 	if _skel == null or _b_head < 0 or _wing_bones.is_empty():
-		return 0.0  # Godot-импортёр сам разворачивает glTF мордой в -Z (к камере).
+		return PI  # Импортёр сохраняет оси glTF: модель смотрит в +Z, разворачиваем к камере (-Z).
 	var head_pos: Vector3 = _skel.get_bone_global_rest(_b_head).origin
 	var wing_avg := Vector3.ZERO
 	for wb in _wing_bones:
@@ -175,7 +175,7 @@ func _face_yaw() -> float:
 	var back: Vector3 = wing_avg - head_pos
 	back.y = 0.0
 	if back.length() < 0.01:
-		return 0.0
+		return PI
 	return atan2(-back.x, back.z)
 
 
@@ -294,8 +294,8 @@ func _add_procedural_wings() -> void:
 	_skel.add_child(attach)
 	attach.bone_name = StringName(_skel.get_bone_name(bi))
 	var rest: Transform3D = _skel.get_bone_global_rest(bi)
-	# Спина у импортированной модели смотрит в +Z (морда в -Z, к камере).
-	var desired := Transform3D(Basis(), rest.origin + Vector3(0.0, 0.07, 0.17))
+	# В пространстве скелета модель смотрит в +Z (как в glTF), спина — в -Z.
+	var desired := Transform3D(Basis(), rest.origin + Vector3(0.0, 0.07, -0.17))
 	attach.transform = rest.affine_inverse() * desired
 	var mat: Material = _wing_material()
 	var gold: Material = _gold_material()

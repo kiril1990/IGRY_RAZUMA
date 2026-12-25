@@ -130,6 +130,8 @@ func _process(delta: float) -> void:
 			hero.set("swimming", swimming)
 		# Морда всегда к камере (лёгкий разворот в сторону движения), спиной не стоят.
 		var target_yaw: float = 0.32 if face < 0 else -0.32
+		if char_id == "fairy":
+			target_yaw = 0.5 if face < 0 else -0.5
 		var target_wrap_x: float = 0.0
 		var target_wrap_y: float = 0.0
 		if swimming and char_id != "fairy":
