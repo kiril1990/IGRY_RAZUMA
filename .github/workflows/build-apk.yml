@@ -60,7 +60,8 @@ jobs:
           godot --headless --export-release "Android" "builds/igra-razuma.apk" > export.log 2>&1
           code=$?
           tail -60 export.log
-          grep -i -m8 "error" export.log | while IFS= read -r line; do echo "::error::$line"; done || true
+          awk '/configuration errors/{f=1;next} f&&NF{print; c++} c>=14{exit}' export.log | while IFS= read -r line; do echo "::error::$line"; done || true
+          tail -25 export.log | while IFS= read -r line; do echo "::notice::$line"; done || true
           exit $code
 
       - uses: actions/upload-artifact@v4
