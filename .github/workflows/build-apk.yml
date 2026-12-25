@@ -58,8 +58,22 @@ jobs:
             keytool -genkey -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1 || true
           fi
           cp -f "$HOME/.android/debug.keystore" godot/debug.keystore || true
-          printf '%s\n' '[gd_resource type="EditorSettings" load_steps=2 format=3]' '' '[resource]' "export/android/android_sdk_path = \"$SDK\"" "export/android/debug_keystore = \"$HOME/.android/debug.keystore\"" 'export/android/debug_keystore_pass = "android"' 'export/android/debug_user = "androiddebugkey"' "export/android/release_keystore = \"$HOME/.android/debug.keystore\"" 'export/android/release_keystore_pass = "android"' 'export/android/release_user = "androiddebugkey"' "export/android/java_sdk_path = \"$JAVA_HOME\"" > "$HOME/.config/godot/editor_settings-4.3.tres"
-          cat "$HOME/.config/godot/editor_settings-4.3.tres"
+          godot --headless --editor --quit --path godot >/dev/null 2>&1 || true
+          TRES="$HOME/.config/godot/editor_settings-4.3.tres"
+          ls -la "$HOME/.config/godot/" | head
+          setkey() { grep -q "^$1 = " "$TRES" && sed -i "s|^$1 = .*|$1 = \"$2\"|" "$TRES" || echo "$1 = \"$2\"" >> "$TRES"; }
+          setkey "export/android/android_sdk_path" "$SDK"
+          setkey "export/android/debug_keystore" "$HOME/.android/debug.keystore"
+          setkey "export/android/debug_keystore_pass" "android"
+          setkey "export/android/debug_user" "androiddebugkey"
+          setkey "export/android/release_keystore" "$HOME/.android/debug.keystore"
+          setkey "export/android/release_keystore_pass" "android"
+          setkey "export/android/release_user" "androiddebugkey"
+          setkey "export/android/java_sdk_path" "$JAVA_HOME"
+          paste -sd'~' "$TRES" | cut -c1-3000 > /tmp/tresblob.txt || true
+          echo "::notice title=EDITORCFG::$(cat /tmp/tresblob.txt 2>/dev/null)"
+          ls "$HOME/.local/share/godot/export_templates/4.3.stable/" | paste -sd'~' > /tmp/tplblob.txt || true
+          echo "::notice title=TEMPLATES::$(cat /tmp/tplblob.txt 2>/dev/null)"
 
       - name: Import project
         working-directory: godot
@@ -75,7 +89,7 @@ jobs:
           tail -60 export.log
           awk '/configuration errors/{f=1;next} f&&NF{print; c++} c>=14{exit}' export.log | while IFS= read -r line; do echo "::error::$line"; done || true
           tail -25 export.log | while IFS= read -r line; do echo "::notice::$line"; done || true
-          grep -iE 'error|fail|cannot|missing|invalid|not found|does not|must' export.log | head -25 | cut -c1-160 | paste -sd'~' > /tmp/errblob.txt || true
+          { awk '/configuration errors/{f=1;next} f&&NF&&++c<=20{print}' export.log; grep -iE 'error|fail|cannot|missing|invalid|not |empty|template|sdk|keystore|path' export.log | head -30; } | cut -c1-160 | paste -sd'~' > /tmp/errblob.txt || true
           echo "::error title=EXPORTLOG::$(cat /tmp/errblob.txt 2>/dev/null)"
           exit $code
 
