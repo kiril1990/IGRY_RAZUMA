@@ -64,6 +64,14 @@ jobs:
           tail -25 export.log | while IFS= read -r line; do echo "::notice::$line"; done || true
           exit $code
 
+      - name: Upload export log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: export-log
+          path: godot/export.log
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v4
         with:
           name: igra-razuma-apk
