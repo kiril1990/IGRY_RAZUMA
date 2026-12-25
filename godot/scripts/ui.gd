@@ -1,9 +1,13 @@
 extends CanvasLayer
-## Интерфейс: экран выбора игроков, HUD (кубик, подсказка, джойстик), модалки событий.
+## Мобильный интерфейс телефона:
+## - экран выбора: только карточки персонажей, «Настройки», «Правила», «Начать игру»;
+## - в игре: сверху компактные статусы игроков, снизу большой кубик + маленький кубик результата;
+## - кнопка «Назад» телефона: закрыть настройки/правила -> вернуться к выбору -> выйти.
 
 signal start_pressed(configs: Array)
 signal dice_pressed
 signal modal_choice(choice: String)
+signal back_to_setup
 
 const CHAR_LIST := [
 	{"id": "ork", "name": "Орк", "gender": "male"},
@@ -16,49 +20,99 @@ const ZONE_NAMES := [
 	"Море удовольствия", "Пучина разврата"
 ]
 const ZONE_ICONS := ["🏜️", "🏔️", "🔥", "🌊", "🌌"]
+const DICE_DOTS := {
+	1: [4],
+	2: [0, 8],
+	3: [0, 4, 8],
+	4: [0, 2, 6, 8],
+	5: [0, 2, 4, 6, 8],
+	6: [0, 2, 3, 5, 6, 8],
+}
+const SETTINGS_PATH := "user://settings.cfg"
 
 var setup_panel: PanelContainer
+var cards_box: VBoxContainer
 var hud: Control
-var hud_label: Label
-var hud_avatar: TextureRect
+var status_box: HBoxContainer
+var hint_panel: PanelContainer
 var hint_label: Label
 var dice_button: Button
-var modal: PanelContainer
+var joy_base: Panel
+var joy_knob: Panel
+var dice_dots: Array = []
+var dice_empty_label: Label
+var modal_root: Control
 var modal_text: Label
-var modal_buttons: HBoxContainer
-var joy_base: ColorRect
-var joy_knob: ColorRect
+var modal_buttons: VBoxContainer
+var settings_root: Control
+var settings_name_box: VBoxContainer
+var hints_check: CheckBox
+var rules_root: Control
+
 var name_edits: Array = []
-var gender_opts: Array = []
-var char_opts: Array = []
-var portrait_views: Array = []
+var count_buttons: Array = []
+var char_panels: Array = []
+
+var player_count: int = 2
+var player_names: Array = ["", "", "", ""]
+var player_genders: Array = [0, 0, 0, 0]
+var player_chars: Array = ["ork", "ork", "ork", "ork"]
+var settings_show_hints: bool = true
+var _last_back_msec: int = 0
 
 
 func _ready() -> void:
+	_load_settings()
 	_build_setup()
 	_build_hud()
 	_build_modal()
+	_build_settings()
+	_build_rules()
 	hud.visible = false
-	modal.visible = false
+
+
+# ==========================================
+# СТИЛИ И КНОПКИ
+# ==========================================
+
+func _style(bg: Color, border: Color, border_w: int, radius: int, margin: int) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(border_w)
+	sb.set_corner_radius_all(radius)
+	sb.set_content_margin_all(margin)
+	return sb
 
 
 func _panel_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.13, 0.07, 0.24, 0.94)
-	sb.border_color = Color(0.96, 0.78, 0.43, 0.8)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(14)
-	sb.set_content_margin_all(18)
-	return sb
+	return _style(Color(0.13, 0.07, 0.24, 0.96), Color(0.96, 0.78, 0.43, 0.85), 2, 16, 16)
+
+
+func _card_style() -> StyleBoxFlat:
+	return _style(Color(0.08, 0.04, 0.16, 0.90), Color(1, 1, 1, 0.16), 1, 14, 12)
+
+
+func _choice_style(selected: bool) -> StyleBoxFlat:
+	if selected:
+		return _style(Color(0.38, 0.16, 0.48, 0.62), Color(0.96, 0.78, 0.43, 1.0), 3, 12, 8)
+	return _style(Color(0, 0, 0, 0.18), Color(1, 1, 1, 0.12), 1, 12, 8)
+
+
+func _chip_style(active: bool) -> StyleBoxFlat:
+	if active:
+		return _style(Color(0.48, 0.18, 0.55, 0.94), Color(0.96, 0.78, 0.43, 1.0), 2, 12, 7)
+	return _style(Color(0.05, 0.03, 0.10, 0.74), Color(1, 1, 1, 0.18), 1, 12, 7)
 
 
 func _btn(text: String, font_size: int = 20) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", font_size)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.48, 0.18, 0.55, 1.0)
-	sb.set_corner_radius_all(12)
+	sb.set_corner_radius_all(14)
 	sb.set_content_margin_all(12)
 	b.add_theme_stylebox_override("normal", sb)
 	var sbp := sb.duplicate() as StyleBoxFlat
@@ -68,102 +122,249 @@ func _btn(text: String, font_size: int = 20) -> Button:
 	return b
 
 
+func _gold_pressed_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.96, 0.78, 0.43, 1.0)
+	sb.set_corner_radius_all(14)
+	sb.set_content_margin_all(12)
+	return sb
+
+
+func _label(text: String, size: int, color: Color = Color.WHITE) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	return l
+
+
+func _panel_text_width() -> float:
+	var w: float = get_viewport().get_visible_rect().size.x
+	if w <= 0.0:
+		w = 720.0
+	return clampf(w * 0.84, 300.0, 640.0)
+
+
+func _make_overlay() -> Dictionary:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.visible = false
+	add_child(root)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.58)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(center)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 20)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	center.add_child(margin)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	margin.add_child(panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	panel.add_child(vb)
+	return {"root": root, "box": vb}
+
+
+func _clear_box(box: Container) -> void:
+	for c in box.get_children():
+		box.remove_child(c)
+		c.free()
+
+
+# ==========================================
+# НАСТРОЙКИ (сохранение)
+# ==========================================
+
+func _default_char(gender: int) -> String:
+	return "ork" if gender == 0 else "mermaid"
+
+
+func _display_name(i: int) -> String:
+	var nm: String = String(player_names[i]).strip_edges()
+	return nm if nm != "" else "Игрок %d" % (i + 1)
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		player_count = clampi(int(cfg.get_value("players", "count", 2)), 2, 4)
+		var names_cfg: Variant = cfg.get_value("players", "names", [])
+		if names_cfg is Array:
+			for i in range(mini((names_cfg as Array).size(), 4)):
+				player_names[i] = String((names_cfg as Array)[i])
+		var genders_cfg: Variant = cfg.get_value("players", "genders", [])
+		if genders_cfg is Array:
+			for i in range(mini((genders_cfg as Array).size(), 4)):
+				player_genders[i] = clampi(int((genders_cfg as Array)[i]), 0, 1)
+		settings_show_hints = bool(cfg.get_value("ui", "show_hints", true))
+	for i in range(4):
+		player_chars[i] = _default_char(int(player_genders[i]))
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("players", "count", player_count)
+	cfg.set_value("players", "names", player_names)
+	cfg.set_value("players", "genders", player_genders)
+	cfg.set_value("ui", "show_hints", settings_show_hints)
+	cfg.save(SETTINGS_PATH)
+
+
+# ==========================================
+# ЭКРАН ВЫБОРА ИГРОКОВ
+# ==========================================
+
 func _build_setup() -> void:
 	setup_panel = PanelContainer.new()
 	setup_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	setup_panel.add_theme_stylebox_override("panel", _panel_style())
+	setup_panel.add_theme_stylebox_override(
+		"panel", _style(Color(0.10, 0.05, 0.20, 0.98), Color(0, 0, 0, 0), 0, 0, 0))
 	add_child(setup_panel)
 
-	var scroll := ScrollContainer.new()
-	setup_panel.add_child(scroll)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 16)
+	setup_panel.add_child(margin)
+
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
-	scroll.add_child(vb)
+	vb.add_theme_constant_override("separation", 12)
+	margin.add_child(vb)
 
-	var title := Label.new()
-	title.text = "🎲 Игры разума"
-	title.add_theme_font_size_override("font_size", 36)
+	var title := _label("🎲 Игры разума", 28, Color(0.98, 0.85, 0.55))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(title)
-	var sub := Label.new()
-	sub.text = "Ходилка 18+ для компании из 2–4 игроков на одном телефоне.\nПарни выбирают Орка или Эльфа, девушки — Русалку или Фею."
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(sub)
-	var consent := Label.new()
-	consent.text = "🔞 Только для взрослых и по согласию. Любое задание можно пропустить или заменить. «Стоп» — мгновенный стоп."
-	consent.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(consent)
 
-	for i in range(2):
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		vb.add_child(row)
-		var le := LineEdit.new()
-		le.placeholder_text = "Игрок %d" % (i + 1)
-		le.custom_minimum_size = Vector2(150, 44)
-		row.add_child(le)
-		name_edits.append(le)
-		var gender := OptionButton.new()
-		gender.add_item("Парень", 0)
-		gender.add_item("Девушка", 1)
-		row.add_child(gender)
-		gender_opts.append(gender)
-		var ch := OptionButton.new()
-		row.add_child(ch)
-		char_opts.append(ch)
-		var portrait := TextureRect.new()
-		portrait.custom_minimum_size = Vector2(64, 64)
-		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		row.add_child(portrait)
-		portrait_views.append(portrait)
-		var idx := i
-		gender.item_selected.connect(func(_id: int) -> void: _fill_chars(idx))
-		ch.item_selected.connect(func(_id: int) -> void: _refresh_portrait(idx))
-		_fill_chars(i)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
+	cards_box = VBoxContainer.new()
+	cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cards_box.add_theme_constant_override("separation", 12)
+	scroll.add_child(cards_box)
 
-	var start_btn := _btn("Начать игру", 24)
+	var row_btns := HBoxContainer.new()
+	row_btns.add_theme_constant_override("separation", 12)
+	vb.add_child(row_btns)
+	var settings_btn := _btn("⚙ Настройки", 18)
+	settings_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settings_btn.custom_minimum_size = Vector2(0, 56)
+	settings_btn.pressed.connect(_open_settings)
+	row_btns.add_child(settings_btn)
+	var rules_btn := _btn("📖 Правила", 18)
+	rules_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rules_btn.custom_minimum_size = Vector2(0, 56)
+	rules_btn.pressed.connect(func() -> void: rules_root.visible = true)
+	row_btns.add_child(rules_btn)
+
+	var start_btn := _btn("▶ Начать игру", 24)
+	start_btn.custom_minimum_size = Vector2(0, 64)
 	start_btn.pressed.connect(_on_start_pressed)
 	vb.add_child(start_btn)
 
-
-func _fill_chars(player_idx: int) -> void:
-	var gender: OptionButton = gender_opts[player_idx]
-	var ch: OptionButton = char_opts[player_idx]
-	var want: String = "male" if gender.selected == 0 else "female"
-	ch.clear()
-	for c in CHAR_LIST:
-		if String(c["gender"]) == want:
-			ch.add_item(String(c["name"]))
-	_refresh_portrait(player_idx)
+	_rebuild_player_cards()
 
 
-func _current_char_id(player_idx: int) -> String:
-	var gender: OptionButton = gender_opts[player_idx]
-	var want: String = "male" if gender.selected == 0 else "female"
-	var sel: int = char_opts[player_idx].selected
-	var k := 0
-	for c in CHAR_LIST:
-		if String(c["gender"]) == want:
-			if k == sel:
-				return String(c["id"])
-			k += 1
-	return "ork"
+func _rebuild_player_cards() -> void:
+	if cards_box == null:
+		return
+	_clear_box(cards_box)
+	char_panels.clear()
+	for i in range(player_count):
+		var gender: int = int(player_genders[i])
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _card_style())
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cards_box.add_child(card)
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 8)
+		card.add_child(vb)
+
+		vb.add_child(_label(_display_name(i), 19, Color(0.98, 0.85, 0.55)))
+
+		var gender_row := HBoxContainer.new()
+		gender_row.add_theme_constant_override("separation", 10)
+		vb.add_child(gender_row)
+		var grp := ButtonGroup.new()
+		for g in [0, 1]:
+			var gb := _btn("Парень" if g == 0 else "Девушка", 17)
+			gb.toggle_mode = true
+			gb.button_group = grp
+			gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			gb.custom_minimum_size = Vector2(0, 46)
+			gb.add_theme_stylebox_override("pressed", _gold_pressed_style())
+			gb.add_theme_color_override("font_pressed_color", Color(0.16, 0.08, 0.05))
+			gb.set_pressed_no_signal(gender == g)
+			gb.pressed.connect(Callable(self, "_on_gender_selected").bind(i, g))
+			gender_row.add_child(gb)
+
+		var choices := HBoxContainer.new()
+		choices.add_theme_constant_override("separation", 10)
+		vb.add_child(choices)
+		var panel_map: Dictionary = {}
+		for c in CHAR_LIST:
+			if String(c["gender"]) != ("male" if gender == 0 else "female"):
+				continue
+			var cid: String = String(c["id"])
+			var panel := PanelContainer.new()
+			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			panel.add_theme_stylebox_override("panel", _choice_style(cid == String(player_chars[i])))
+			choices.add_child(panel)
+			var inner := VBoxContainer.new()
+			inner.add_theme_constant_override("separation", 4)
+			panel.add_child(inner)
+			var tb := TextureButton.new()
+			tb.texture_normal = load("res://assets/%s.jpg" % cid) as Texture2D
+			tb.custom_minimum_size = Vector2(110, 118)
+			tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
+			tb.focus_mode = Control.FOCUS_NONE
+			tb.pressed.connect(Callable(self, "_on_char_selected").bind(i, cid))
+			inner.add_child(tb)
+			var nm := _label(String(c["name"]), 17)
+			nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			inner.add_child(nm)
+			panel_map[cid] = panel
+		char_panels.append(panel_map)
 
 
-func _refresh_portrait(player_idx: int) -> void:
-	var tex: Texture2D = load("res://assets/%s.jpg" % _current_char_id(player_idx))
-	(portrait_views[player_idx] as TextureRect).texture = tex
+func _on_gender_selected(i: int, g: int) -> void:
+	player_genders[i] = g
+	player_chars[i] = _default_char(g)
+	_save_settings()
+	call_deferred("_rebuild_player_cards")
+
+
+func _on_char_selected(i: int, cid: String) -> void:
+	player_chars[i] = cid
+	var panel_map: Dictionary = char_panels[i]
+	for key in panel_map.keys():
+		(panel_map[key] as PanelContainer).add_theme_stylebox_override(
+			"panel", _choice_style(String(key) == cid))
 
 
 func _on_start_pressed() -> void:
 	var configs: Array = []
-	for i in range(name_edits.size()):
-		var nm: String = (name_edits[i] as LineEdit).text.strip_edges()
-		if nm == "":
-			nm = "Игрок %d" % (i + 1)
-		configs.append({"name": nm, "char": _current_char_id(i)})
+	for i in range(player_count):
+		configs.append({"name": _display_name(i), "char": String(player_chars[i])})
 	setup_panel.visible = false
 	start_pressed.emit(configs)
 
+
+# ==========================================
+# HUD В ИГРЕ
+# ==========================================
 
 func _build_hud() -> void:
 	hud = Control.new()
@@ -171,65 +372,115 @@ func _build_hud() -> void:
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hud)
 
+	# Верх: компактные статусы всех игроков
 	var top := PanelContainer.new()
-	top.add_theme_stylebox_override("panel", _panel_style())
+	top.add_theme_stylebox_override(
+		"panel", _style(Color(0.06, 0.03, 0.11, 0.72), Color(1, 1, 1, 0.10), 1, 14, 8))
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top.offset_bottom = 64
+	top.offset_left = 8
+	top.offset_right = -8
+	top.offset_top = 8
+	top.offset_bottom = 72
 	hud.add_child(top)
-	var hb := HBoxContainer.new()
-	top.add_child(hb)
-	hud_avatar = TextureRect.new()
-	hud_avatar.custom_minimum_size = Vector2(48, 48)
-	hud_avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	hb.add_child(hud_avatar)
-	hud_label = Label.new()
-	hud_label.add_theme_font_size_override("font_size", 20)
-	hb.add_child(hud_label)
+	status_box = HBoxContainer.new()
+	status_box.add_theme_constant_override("separation", 6)
+	top.add_child(status_box)
 
-	hint_label = Label.new()
-	hint_label.add_theme_font_size_override("font_size", 17)
-	hint_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	# Подсказка о цели — небольшой плашкой под статусами
+	hint_panel = PanelContainer.new()
+	hint_panel.add_theme_stylebox_override(
+		"panel", _style(Color(0, 0, 0, 0.45), Color(1, 1, 1, 0.12), 1, 12, 8))
+	hint_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	hint_panel.offset_left = 14
+	hint_panel.offset_right = -14
+	hint_panel.offset_top = 78
+	hint_panel.offset_bottom = 122
+	hud.add_child(hint_panel)
+	hint_label = _label("", 15)
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	hint_label.add_theme_constant_override("shadow_offset_x", 2)
-	hint_label.add_theme_constant_override("shadow_offset_y", 2)
-	hud.add_child(hint_label)
+	hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_label.clip_text = true
+	hint_panel.add_child(hint_label)
+	hint_panel.visible = false
 
-	dice_button = _btn("🎲 Кубик", 26)
-	dice_button.custom_minimum_size = Vector2(150, 76)
-	dice_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	dice_button.position = Vector2(-170, -96)
-	dice_button.size = Vector2(150, 76)
+	# Низ: маленький кубик результата + большая кнопка броска
+	var bottom := PanelContainer.new()
+	bottom.add_theme_stylebox_override(
+		"panel", _style(Color(0.06, 0.03, 0.11, 0.72), Color(1, 1, 1, 0.10), 1, 16, 10))
+	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom.offset_left = 10
+	bottom.offset_right = -10
+	bottom.offset_top = -104
+	bottom.offset_bottom = -10
+	hud.add_child(bottom)
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 14)
+	bottom.add_child(hb)
+
+	_build_dice_face(hb)
+
+	dice_button = _btn("Бросить кубик", 24)
+	dice_button.custom_minimum_size = Vector2(200, 72)
 	dice_button.pressed.connect(func() -> void: dice_pressed.emit())
-	hud.add_child(dice_button)
+	hb.add_child(dice_button)
 
-	joy_base = ColorRect.new()
-	joy_base.color = Color(1, 1, 1, 0.15)
-	joy_base.size = Vector2(110, 110)
+	joy_base = Panel.new()
+	joy_base.size = Vector2(120, 120)
+	joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	joy_base.add_theme_stylebox_override(
+		"panel", _style(Color(1, 1, 1, 0.10), Color(1, 1, 1, 0.35), 2, 60, 0))
 	joy_base.visible = false
 	hud.add_child(joy_base)
-	joy_knob = ColorRect.new()
-	joy_knob.color = Color(1, 1, 1, 0.45)
-	joy_knob.size = Vector2(46, 46)
+	joy_knob = Panel.new()
+	joy_knob.size = Vector2(48, 48)
+	joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	joy_knob.add_theme_stylebox_override(
+		"panel", _style(Color(1, 1, 1, 0.35), Color(1, 1, 1, 0.6), 2, 24, 0))
 	joy_knob.visible = false
 	hud.add_child(joy_knob)
 
 
+func _build_dice_face(parent: Container) -> void:
+	var face := Panel.new()
+	face.custom_minimum_size = Vector2(66, 66)
+	face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face.add_theme_stylebox_override(
+		"panel", _style(Color(0.96, 0.93, 0.85, 1.0), Color(0.16, 0.08, 0.05, 1.0), 2, 13, 0))
+	parent.add_child(face)
+
+	var dot_style := _style(Color(0.16, 0.08, 0.20, 1.0), Color(0, 0, 0, 0), 0, 7, 0)
+	dice_dots.clear()
+	for gy in range(3):
+		for gx in range(3):
+			var dot := Panel.new()
+			dot.size = Vector2(13, 13)
+			dot.position = Vector2(14 + gx * 19, 14 + gy * 19) - Vector2(6.5, 6.5)
+			dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			dot.add_theme_stylebox_override("panel", dot_style)
+			dot.visible = false
+			face.add_child(dot)
+			dice_dots.append(dot)
+
+	dice_empty_label = _label("?", 30, Color(0.45, 0.40, 0.35))
+	dice_empty_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dice_empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dice_empty_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	face.add_child(dice_empty_label)
+
+
 func _build_modal() -> void:
-	modal = PanelContainer.new()
-	modal.add_theme_stylebox_override("panel", _panel_style())
-	modal.set_anchors_preset(Control.PRESET_CENTER)
-	modal.custom_minimum_size = Vector2(520, 0)
-	add_child(modal)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
-	modal.add_child(vb)
-	modal_text = Label.new()
+	var o := _make_overlay()
+	modal_root = o["root"] as Control
+	var vb := o["box"] as VBoxContainer
+	modal_text = _label("", 18)
 	modal_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	modal_text.add_theme_font_size_override("font_size", 20)
+	modal_text.custom_minimum_size.x = _panel_text_width()
 	vb.add_child(modal_text)
-	modal_buttons = HBoxContainer.new()
-	modal_buttons.add_theme_constant_override("separation", 12)
+	modal_buttons = VBoxContainer.new()
+	modal_buttons.add_theme_constant_override("separation", 10)
 	vb.add_child(modal_buttons)
 
 
@@ -237,21 +488,75 @@ func show_hud(v: bool) -> void:
 	hud.visible = v
 
 
-func set_current(pname: String, cid: String) -> void:
-	hud_label.text = pname
-	hud_avatar.texture = load("res://assets/%s-cutout.png" % cid)
+func show_setup() -> void:
+	hud.visible = false
+	settings_root.visible = false
+	rules_root.visible = false
+	modal_root.visible = false
+	set_dice_roll(0)
+	set_hint("")
+	setup_panel.visible = true
+
+
+func set_players_status(players_data: Array, current_idx: int) -> void:
+	if status_box == null:
+		return
+	_clear_box(status_box)
+	for i in range(players_data.size()):
+		var p: Dictionary = players_data[i]
+		var chip := PanelContainer.new()
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		chip.add_theme_stylebox_override("panel", _chip_style(i == current_idx))
+		status_box.add_child(chip)
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 7)
+		chip.add_child(hb)
+		var avatar := TextureRect.new()
+		avatar.texture = load("res://assets/%s-cutout.png" % String(p.get("char", "ork"))) as Texture2D
+		avatar.custom_minimum_size = Vector2(34, 34)
+		avatar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(avatar)
+		var vb := VBoxContainer.new()
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hb.add_child(vb)
+		var nm := _label(String(p.get("name", "Игрок")), 14)
+		nm.clip_text = true
+		nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		vb.add_child(nm)
+		var pos: int = int(p.get("pos", 0))
+		var ps := _label("старт" if pos == 0 else "клетка %d" % pos, 12,
+			Color(0.96, 0.78, 0.43) if i == current_idx else Color(0.80, 0.80, 0.88))
+		vb.add_child(ps)
+
+
+func set_current(_pname: String, _cid: String) -> void:
+	# Совместимость со старым API: актуальный статус рисует set_players_status().
+	pass
 
 
 func set_hint(text: String) -> void:
+	if hint_label == null:
+		return
 	hint_label.text = text
+	hint_panel.visible = settings_show_hints and text != ""
 
 
-func set_joystick(origin: Vector2, vec: Vector2, active: bool) -> void:
-	joy_base.visible = active
-	joy_knob.visible = active
-	if active:
-		joy_base.position = origin - joy_base.size * 0.5
-		joy_knob.position = origin + vec.clamp(Vector2(-1, -1), Vector2(1, 1)) * 32.0 - joy_knob.size * 0.5
+func set_dice_roll(value: int) -> void:
+	if dice_dots.is_empty():
+		return
+	var active: Array = DICE_DOTS.get(value, [])
+	for idx in range(dice_dots.size()):
+		(dice_dots[idx] as Control).visible = idx in active
+	dice_empty_label.visible = active.is_empty()
+
+
+func set_dice_enabled(v: bool) -> void:
+	if dice_button != null:
+		dice_button.disabled = not v
 
 
 func _zone_of(pos: int) -> int:
@@ -270,8 +575,7 @@ func _task_line(zi: int) -> String:
 
 
 func show_event(kind: String, pos: int, _cid: String) -> void:
-	for c in modal_buttons.get_children():
-		c.queue_free()
+	_clear_box(modal_buttons)
 	var zi: int = _zone_of(pos)
 	var title: String = "%s Клетка %d · %s" % [ZONE_ICONS[zi], pos, ZONE_NAMES[zi]]
 	if kind == "task":
@@ -288,12 +592,197 @@ func show_event(kind: String, pos: int, _cid: String) -> void:
 	elif kind == "finish":
 		modal_text.text = title + "\n\n🏆 Финиш! Вы прошли все 150 клеток."
 		_add_modal_button("Далее", "finish")
-	modal.visible = true
+	modal_root.visible = true
 
 
 func _add_modal_button(text: String, choice: String) -> void:
-	var b := _btn(text, 19)
+	var b := _btn(text, 20)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, 56)
 	b.pressed.connect(func() -> void:
-		modal.visible = false
+		modal_root.visible = false
 		modal_choice.emit(choice))
 	modal_buttons.add_child(b)
+
+
+func set_joystick(origin: Vector2, vec: Vector2, active: bool) -> void:
+	if joy_base == null or joy_knob == null:
+		return
+	joy_base.visible = active
+	joy_knob.visible = active
+	if active:
+		joy_base.position = origin - joy_base.size * 0.5
+		joy_knob.position = origin + vec.clamp(Vector2(-1, -1), Vector2(1, 1)) * 34.0 - joy_knob.size * 0.5
+
+
+# ==========================================
+# НАСТРОЙКИ И ПРАВИЛА (панели)
+# ==========================================
+
+func _build_settings() -> void:
+	var o := _make_overlay()
+	settings_root = o["root"] as Control
+	var vb := o["box"] as VBoxContainer
+
+	var title := _label("⚙ Настройки", 24, Color(0.98, 0.85, 0.55))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(title)
+
+	vb.add_child(_label("Количество игроков", 17))
+	var count_row := HBoxContainer.new()
+	count_row.add_theme_constant_override("separation", 10)
+	vb.add_child(count_row)
+	var grp := ButtonGroup.new()
+	count_buttons.clear()
+	for n in [2, 3, 4]:
+		var b := _btn(str(n), 20)
+		b.toggle_mode = true
+		b.button_group = grp
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 52)
+		b.add_theme_stylebox_override("pressed", _gold_pressed_style())
+		b.add_theme_color_override("font_pressed_color", Color(0.16, 0.08, 0.05))
+		b.pressed.connect(Callable(self, "_on_player_count_selected").bind(n))
+		count_row.add_child(b)
+		count_buttons.append(b)
+
+	vb.add_child(_label("Имена игроков", 17))
+	settings_name_box = VBoxContainer.new()
+	settings_name_box.add_theme_constant_override("separation", 8)
+	vb.add_child(settings_name_box)
+	name_edits.clear()
+	for i in range(4):
+		var le := LineEdit.new()
+		le.placeholder_text = "Игрок %d" % (i + 1)
+		le.custom_minimum_size = Vector2(_panel_text_width(), 48)
+		le.add_theme_font_size_override("font_size", 18)
+		le.text_changed.connect(Callable(self, "_on_name_changed").bind(i))
+		settings_name_box.add_child(le)
+		name_edits.append(le)
+
+	hints_check = CheckBox.new()
+	hints_check.text = "Показывать подсказку о цели"
+	hints_check.add_theme_font_size_override("font_size", 17)
+	hints_check.button_pressed = settings_show_hints
+	hints_check.toggled.connect(func(v: bool) -> void:
+		settings_show_hints = v
+		_save_settings()
+		set_hint(hint_label.text if hint_label != null else ""))
+	vb.add_child(hints_check)
+
+	var done := _btn("Готово", 20)
+	done.custom_minimum_size = Vector2(0, 56)
+	done.pressed.connect(_close_settings)
+	vb.add_child(done)
+
+	_refresh_settings_panel()
+
+
+func _refresh_settings_panel() -> void:
+	for idx in range(count_buttons.size()):
+		(count_buttons[idx] as Button).set_pressed_no_signal(player_count == idx + 2)
+	for i in range(name_edits.size()):
+		var le := name_edits[i] as LineEdit
+		le.visible = i < player_count
+		le.text = String(player_names[i])
+	if hints_check != null:
+		hints_check.button_pressed = settings_show_hints
+
+
+func _open_settings() -> void:
+	_refresh_settings_panel()
+	settings_root.visible = true
+
+
+func _close_settings() -> void:
+	settings_root.visible = false
+	_save_settings()
+	_rebuild_player_cards()
+
+
+func _on_player_count_selected(n: int) -> void:
+	if player_count == n:
+		return
+	player_count = n
+	_save_settings()
+	_refresh_settings_panel()
+	call_deferred("_rebuild_player_cards")
+
+
+func _on_name_changed(text: String, i: int) -> void:
+	player_names[i] = text
+	_save_settings()
+
+
+func _build_rules() -> void:
+	var o := _make_overlay()
+	rules_root = o["root"] as Control
+	var vb := o["box"] as VBoxContainer
+
+	var title := _label("📖 Правила", 24, Color(0.98, 0.85, 0.55))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(title)
+
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var w: float = _panel_text_width()
+	var h: float = clampf(vp.y * 0.42, 260.0, 430.0) if vp.y > 0.0 else 400.0
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(w, h)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
+	var text := _label(
+		"Как играть\n"
+		+ "• Игроки ходят по очереди и бросают кубик кнопкой внизу экрана.\n"
+		+ "• После броска нужно довести персонажа пешком до подсвеченного камня.\n"
+		+ "• Красные клетки — задания (каждая 5-я клетка).\n"
+		+ "• Чёрные клетки (8, 18, 28…) — выбор: пропустить ход или выполнить задание сейчас.\n"
+		+ "• Зелёные ловушки откатывают назад перед предыдущей клеткой с заданием.\n"
+		+ "• Переброс за финиш отскакивает назад от клетки 150.\n\n"
+		+ "Все задания — только по согласию: любое можно пропустить или заменить. "
+		+ "«Стоп» прекращает всё сразу.\n\n"
+		+ "Управление: виртуальный джойстик слева или WASD/стрелки.", 17)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(text)
+
+	var ok := _btn("Понятно", 20)
+	ok.custom_minimum_size = Vector2(0, 56)
+	ok.pressed.connect(func() -> void: rules_root.visible = false)
+	vb.add_child(ok)
+
+
+# ==========================================
+# СИСТЕМНАЯ КНОПКА «НАЗАД»
+# ==========================================
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_back()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		if _handle_back():
+			get_viewport().set_input_as_handled()
+
+
+func _handle_back() -> bool:
+	var now: int = Time.get_ticks_msec()
+	if now - _last_back_msec < 350:
+		return false
+	_last_back_msec = now
+	if rules_root != null and rules_root.visible:
+		rules_root.visible = false
+		return true
+	if settings_root != null and settings_root.visible:
+		_close_settings()
+		return true
+	if modal_root != null and modal_root.visible:
+		# Событие требует выбора кнопки — «Назад» его не закрывает.
+		return true
+	if hud != null and hud.visible:
+		show_setup()
+		back_to_setup.emit()
+		return true
+	get_tree().quit()
+	return true

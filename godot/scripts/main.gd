@@ -49,6 +49,7 @@ func _ready() -> void:
 	$UILayer.start_pressed.connect(_on_start)
 	$UILayer.dice_pressed.connect(_on_dice)
 	$UILayer.modal_choice.connect(_on_modal_choice)
+	$UILayer.back_to_setup.connect(_back_to_setup)
 	cam_center = camp
 
 
@@ -108,6 +109,12 @@ func cell_kind(pos: int) -> String:
 
 func _on_start(configs: Array) -> void:
 	started = true
+	pending_pos = -1
+	pending_silent = false
+	for old in players:
+		var old_node: Node2D = old["node"]
+		if is_instance_valid(old_node):
+			old_node.free()
 	players.clear()
 	var offs := [Vector2(-78, 46), Vector2(78, 54), Vector2(-104, -16), Vector2(104, -8)]
 	for i in range(configs.size()):
@@ -128,14 +135,15 @@ func _on_start(configs: Array) -> void:
 	cam_center = (players[0]["node"] as Node2D).position
 	cam_init = true
 	$UILayer.show_hud(true)
+	$UILayer.set_dice_roll(0)
 	_refresh_hud()
 
 
 func _refresh_hud() -> void:
 	if players.is_empty():
 		return
-	var p: Dictionary = players[current]
-	$UILayer.set_current(String(p["name"]), String(p["char"]))
+	$UILayer.set_players_status(players, current)
+	$UILayer.set_dice_enabled(pending_pos <= 0)
 
 
 func _roll_dice() -> int:
@@ -156,12 +164,15 @@ func _on_dice() -> void:
 	if not started or pending_pos > 0 or players.is_empty():
 		return
 	var p: Dictionary = players[current]
-	var dest: int = int(p["pos"]) + _roll_dice()
+	var roll: int = _roll_dice()
+	var dest: int = int(p["pos"]) + roll
 	if dest > 150:
 		dest = 150 - (dest - 150)
 	pending_pos = dest
 	pending_silent = false
-	$UILayer.set_hint("Камень %d · идите к нему пешком (стр. %d)" % [dest, dest])
+	$UILayer.set_dice_roll(roll)
+	$UILayer.set_dice_enabled(false)
+	$UILayer.set_hint("Выпало %d · камень %d — идите к нему пешком" % [roll, dest])
 
 
 func _advance_turn() -> void:
@@ -169,7 +180,23 @@ func _advance_turn() -> void:
 	pending_silent = false
 	current = (current + 1) % players.size()
 	_refresh_hud()
-	$UILayer.set_hint("Ход игрока %s — ходьба свободная, кубик справа внизу." % String(players[current]["name"]))
+	$UILayer.set_hint("Ход игрока %s — идите джойстиком слева, кубик внизу." % String(players[current]["name"]))
+
+
+func _back_to_setup() -> void:
+	started = false
+	pending_pos = -1
+	pending_silent = false
+	joy_index = -1
+	joy_active = false
+	joy_vec = Vector2.ZERO
+	$UILayer.set_joystick(Vector2.ZERO, Vector2.ZERO, false)
+	for p in players:
+		(p["node"] as Node2D).hide()
+	current = 0
+	cam_center = camp
+	cam_init = true
+	queue_redraw()
 
 
 func _on_modal_choice(choice: String) -> void:
@@ -213,7 +240,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		var vp: Vector2 = get_viewport_rect().size
-		if t.pressed and t.position.x < vp.x * 0.45 and joy_index == -1:
+		var in_top_bar: bool = t.position.y < 84.0
+		var in_bottom_bar: bool = t.position.y > vp.y - 118.0
+		if t.pressed and not in_top_bar and not in_bottom_bar and t.position.x < vp.x * 0.45 and joy_index == -1:
 			joy_index = t.index
 			joy_origin = t.position
 			joy_active = true
