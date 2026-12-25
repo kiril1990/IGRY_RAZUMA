@@ -287,6 +287,7 @@ func _rebuild_player_cards() -> void:
 	for i in range(player_count):
 		var gender: int = int(player_genders[i])
 		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(0, 248)
 		card.add_theme_stylebox_override("panel", _card_style())
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -322,21 +323,26 @@ func _rebuild_player_cards() -> void:
 				continue
 			var cid: String = String(c["id"])
 			var panel := PanelContainer.new()
+			panel.custom_minimum_size = Vector2(0, 150)
 			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 			panel.add_theme_stylebox_override("panel", _choice_style(cid == String(player_chars[i])))
 			choices.add_child(panel)
 			var inner := VBoxContainer.new()
 			inner.add_theme_constant_override("separation", 4)
 			panel.add_child(inner)
-			var tb := TextureButton.new()
-			tb.texture_normal = load("res://assets/%s.jpg" % cid) as Texture2D
-			tb.custom_minimum_size = Vector2(118, 92)
-			tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-			tb.expand_ignore_size = true
-			tb.focus_mode = Control.FOCUS_NONE
-			tb.pressed.connect(Callable(self, "_on_char_selected").bind(i, cid))
-			inner.add_child(tb)
+			var tex := TextureRect.new()
+			tex.texture = load("res://assets/%s.jpg" % cid) as Texture2D
+			tex.custom_minimum_size = Vector2(120, 96)
+			tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			inner.add_child(tex)
+			var click := Button.new()
+			click.flat = true
+			click.focus_mode = Control.FOCUS_NONE
+			click.pressed.connect(Callable(self, "_on_char_selected").bind(i, cid))
+			panel.add_child(click)
 			var nm := _label(String(c["name"]), 17)
 			nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			inner.add_child(nm)
@@ -782,6 +788,12 @@ func _build_rules() -> void:
 # СИСТЕМНАЯ КНОПКА «НАЗАД»
 # ==========================================
 
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_handle_back()
+		get_viewport().set_input_as_handled()
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_handle_back()
@@ -789,8 +801,7 @@ func _notification(what: int) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		if _handle_back():
-			get_viewport().set_input_as_handled()
+		get_viewport().set_input_as_handled()
 
 
 func _handle_back() -> bool:

@@ -60,7 +60,6 @@ func setup_orc_view() -> void:
 
 	orc = Node3D.new()
 	orc.set_script(ORC_SCRIPT)
-	orc.rotation.y = orc_yaw
 	vp.add_child(orc)
 
 	var cam := Camera3D.new()

@@ -599,6 +599,18 @@ func get_bone_for_part(part: MeshInstance3D) -> String:
     return ""
 
 
+func _bone_rest_global(bone_index: int) -> Transform3D:
+    var chain: Array = []
+    var cur: int = bone_index
+    while cur != -1:
+        chain.push_front(cur)
+        cur = skeleton.get_bone_parent(cur)
+    var t := Transform3D.IDENTITY
+    for idx in chain:
+        t = t * skeleton.get_bone_rest(idx)
+    return t
+
+
 func attach_parts():
 
     var parts = get_children().duplicate()
@@ -613,13 +625,24 @@ func attach_parts():
         if bone_name == "":
             continue
 
+        # Часть должна остаться ровно там, где её построили, а при повороте
+        # кости — двигаться вместе с ней. Считаем локальный трансформ вручную:
+        # local = inverse(мировой rest кости) * исходный трансформ части.
+        # (reparent с keep_global_transform давал двойной rest — части разлетались.)
+        var bone_idx: int = bones[bone_name]
+        var rest_global := _bone_rest_global(bone_idx)
+        var part_in_skeleton: Transform3D = \
+            skeleton.global_transform.affine_inverse() * part.global_transform
+        var local_part: Transform3D = rest_global.affine_inverse() * part_in_skeleton
+
         var attachment = BoneAttachment3D.new()
         attachment.name = part.name + "_Attachment"
         attachment.bone_name = bone_name
 
         skeleton.add_child(attachment)
 
-        part.reparent(attachment, true)
+        part.reparent(attachment, false)
+        part.transform = local_part
 
 
 # ==========================================
