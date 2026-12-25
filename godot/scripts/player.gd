@@ -1,9 +1,10 @@
 extends Node2D
-## Персонаж на карте. Обычные герои — спрайт-вырезка с покачиванием.
-## Орк — живой 3D-орк из orc_barbarian.gd: рендерится в SubViewport
-## (своё 3D-окно со светом и камерой) и ходит по-настоящему, по скелету.
+## Персонаж на карте: живой 3D-персонаж в SubViewport (своё 3D-окно со светом
+## и камерой) поверх 2D-мира. Орк — orc_barbarian.gd, остальные — hero3d.gd:
+## эльф ходит, фея летает, русалка прыгает/плавает.
 
 const ORC_SCRIPT = preload("res://scripts/orc_barbarian.gd")
+const HERO_SCRIPT = preload("res://scripts/hero3d.gd")
 
 var phase: float = 0.0
 var move_amt: float = 0.0
@@ -12,9 +13,12 @@ var char_id: String = "ork"
 var seed: float = 0.0
 var swimming: bool = false
 
-var orc: Node3D = null
-var orc_yaw: float = -0.3
-var orc_pitch: float = 0.0
+var hero: Node3D = null
+var hero_wrap: Node3D = null
+var hero_yaw: float = -0.3
+var hero_pitch: float = 0.0
+var hero_wrap_x: float = 0.0
+var hero_wrap_y: float = 0.0
 
 @onready var sprite: Sprite2D = $Sprite
 
@@ -35,8 +39,9 @@ func set_character(cid: String) -> void:
 			sprite.position.y = -h * sprite.scale.y * 0.5 + 6.0
 
 
-## Включить живого 3D-орка вместо картинки (вызывается из main.gd для char == "ork").
-func setup_orc_view() -> void:
+## Включить живого 3D-персонажа вместо картинки (вызывается из main.gd для всех героев).
+func setup_3d_view(cid: String) -> void:
+	char_id = cid
 	var vp := SubViewport.new()
 	vp.size = Vector2i(300, 300)
 	vp.transparent_bg = true
@@ -58,14 +63,30 @@ func setup_orc_view() -> void:
 	light.shadow_enabled = false
 	vp.add_child(light)
 
-	orc = Node3D.new()
-	orc.set_script(ORC_SCRIPT)
-	vp.add_child(orc)
+	hero_wrap = Node3D.new()
+	vp.add_child(hero_wrap)
 
-	var cam := Camera3D.new()
+	hero = Node3D.new()
+	if cid == "ork":
+		hero.set_script(ORC_SCRIPT)
+	else:
+		hero.set_script(HERO_SCRIPT)
+		hero.set("species", cid)
+	# Сразу внешнее управление: иначе до первого _process игрока герой
+	# успел бы пойти от auto_walk по умолчанию.
+	hero.set("auto_walk", false)
+	hero.set("controllable", false)
+	hero.set("move_amount", 0.0)
+	hero_wrap.add_child(hero)
+
 	var cam_pos := Vector3(1.15, 2.5, -3.6)
+	var cam_tgt := Vector3(0, 2.0, 0)
+	if cid == "fairy":
+		cam_pos = Vector3(0.55, 1.5, -2.0)
+		cam_tgt = Vector3(0, 1.3, 0)
+	var cam := Camera3D.new()
 	cam.position = cam_pos
-	cam.basis = Basis.looking_at((Vector3(0, 2.0, 0) - cam_pos).normalized(), Vector3.UP)
+	cam.basis = Basis.looking_at((cam_tgt - cam_pos).normalized(), Vector3.UP)
 	vp.add_child(cam)
 	cam.current = true
 
@@ -85,15 +106,32 @@ func _process(delta: float) -> void:
 		hover = -(16.0 + sin(t * 3.0 + seed) * 3.0)
 	sprite.offset = Vector2(0, bob + hover)
 
-	if orc != null:
-		# Идёт только когда персонаж реально движется по карте;
-		# поворачивается мордой туда, куда идёт; в воде ложится «плавать».
-		orc.set("move_amount", move_amt)
+	if hero != null:
+		# Скорость ходьбы/полёта/прыжков — от реального движения по карте.
+		hero.set("move_amount", move_amt * 1.6)
+		if char_id != "ork":
+			hero.set("swimming", swimming)
 		var target_yaw: float = 0.55 if face < 0 else -0.3
-		orc_yaw = lerp_angle(orc_yaw, target_yaw, minf(1.0, delta * 7.0))
-		var target_pitch: float = -1.05 if swimming else 0.0
-		orc_pitch = lerpf(orc_pitch, target_pitch, minf(1.0, delta * 5.0))
-		orc.rotation = Vector3(orc_pitch, orc_yaw, 0.0)
+		var target_wrap_x: float = 0.0
+		var target_wrap_y: float = 0.0
+		if swimming and char_id != "fairy":
+			# Плавание показываем в профиль: тело лежит поперёк кадра,
+			# голова — в сторону движения, хвост/ноги остаются в кадре.
+			target_yaw = 1.35 if face < 0 else -1.35
+			target_wrap_x = -1.55 * float(face)
+			target_wrap_y = 0.75
+		hero_yaw = lerp_angle(hero_yaw, target_yaw, minf(1.0, delta * 7.0))
+		hero_wrap_x = lerpf(hero_wrap_x, target_wrap_x, minf(1.0, delta * 5.0))
+		hero_wrap_y = lerpf(hero_wrap_y, target_wrap_y, minf(1.0, delta * 5.0))
+		# В воде человекоподобные герои и орк ложатся плавать; русалка и фея
+		# ориентируются внутри своих скриптов.
+		var target_pitch: float = 0.0
+		if swimming and (char_id == "ork" or char_id == "elf"):
+			target_pitch = -1.05
+		hero_pitch = lerpf(hero_pitch, target_pitch, minf(1.0, delta * 5.0))
+		if hero_wrap != null:
+			hero_wrap.rotation = Vector3(hero_pitch, hero_yaw, 0.0)
+			hero_wrap.position = Vector3(hero_wrap_x, hero_wrap_y, 0.0)
 		sprite.flip_h = false
 	else:
 		sprite.flip_h = face < 0

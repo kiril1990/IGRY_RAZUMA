@@ -36,6 +36,9 @@ var joy_vec := Vector2.ZERO
 
 var font: Font
 var rng := RandomNumberGenerator.new()
+var props: Array = []
+var creatures: Array = []
+var solid_circles: Array = []
 
 
 func _ready() -> void:
@@ -46,6 +49,7 @@ func _ready() -> void:
 	pyr = camp + Vector2(0, -110)
 	for b in range(0, 150, 20):
 		traps[b + rng.randi_range(1, 20)] = true
+	_build_scenery()
 	$UILayer.start_pressed.connect(_on_start)
 	$UILayer.dice_pressed.connect(_on_dice)
 	$UILayer.modal_choice.connect(_on_modal_choice)
@@ -127,8 +131,7 @@ func _on_start(configs: Array) -> void:
 		add_child(node)
 		node.position = camp + offs[i % offs.size()] + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6))
 		node.set_character(String(cfg["char"]))
-		if String(cfg["char"]) == "ork":
-			node.setup_orc_view()
+		node.setup_3d_view(String(cfg["char"]))
 		players.append({
 			"node": node, "name": String(cfg["name"]),
 			"char": String(cfg["char"]), "pos": 0, "face": 1,
@@ -291,6 +294,12 @@ func _collides(x: float, y: float) -> bool:
 		var rr: float = c[2] + 16.0
 		if dx * dx + dy * dy < rr * rr:
 			return true
+	for c in solid_circles:
+		var dx2: float = c[0] - x
+		var dy2: float = c[1] - y
+		var rr2: float = c[2] + 14.0
+		if dx2 * dx2 + dy2 * dy2 < rr2 * rr2:
+			return true
 	return false
 
 
@@ -314,6 +323,7 @@ func _hero_speed(p: Dictionary) -> float:
 
 
 func _process(delta: float) -> void:
+	_update_creatures(delta)
 	var goal: Vector2 = camp
 	if not players.is_empty():
 		goal = (players[current]["node"] as Node2D).position
@@ -337,6 +347,17 @@ func _process(delta: float) -> void:
 	else:
 		render_center.y = clampf(render_center.y, half_view.y, WORLD_H - half_view.y)
 	transform = Transform2D(0.0, Vector2(zoom, zoom), 0.0, vp * 0.5 - render_center * zoom)
+
+	# Неактивные герои не должны продолжать идти/прыгать/лететь на месте
+	# после смены хода или возврата в меню.
+	if not players.is_empty():
+		var active_node: Node2D = null
+		if started:
+			active_node = players[current]["node"]
+		for pl in players:
+			var other_node: Node2D = pl["node"]
+			if other_node != active_node:
+				other_node.move_amt = lerpf(other_node.move_amt, 0.0, minf(1.0, delta * 9.0))
 
 	if started and not players.is_empty() and pending_pos != -2:
 		var p: Dictionary = players[current]
@@ -393,6 +414,13 @@ func _draw() -> void:
 		var sp2: Vector2 = stones[i]
 		draw_line(prev, sp2, Color(0.55, 0.42, 0.28, 0.35), 15.0)
 		prev = sp2
+	# Растения, постройки и живые существа (между землёй и камнями)
+	for pr in props:
+		_draw_prop(pr, t)
+	var sorted_creatures: Array = creatures.duplicate()
+	sorted_creatures.sort_custom(_pos_less)
+	for cr in sorted_creatures:
+		_draw_creature(cr, t)
 	# Пирамида у старта
 	_draw_pyramid(pyr + Vector2(0, 6), t)
 	# Камни
@@ -447,3 +475,649 @@ func _draw_stone(i: int, pos: Vector2, t: float) -> void:
 		draw_line(pos + Vector2(0, -24), pos + Vector2(0, -190), Color(1.0, 0.82, 0.35, 0.35), 10.0)
 	var label: String = str(n)
 	draw_string(font, pos + Vector2(0, 7), label, HORIZONTAL_ALIGNMENT_CENTER, -1, 21, Color(0.16, 0.10, 0.04))
+
+
+func _pos_less(a, b) -> bool:
+	return Vector2(a["pos"]).y < Vector2(b["pos"]).y
+
+
+func _dist_to_segment(pp: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var tt: float = 0.0
+	if ab.length_squared() > 0.001:
+		tt = clampf((pp - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+	return pp.distance_to(a + ab * tt)
+
+
+func _scenery_pos_ok(pos: Vector2, min_prop_dist: float) -> bool:
+	if pos.x < 60.0 or pos.x > WORLD_W - 60.0 or pos.y < 60.0 or pos.y > WORLD_H - 60.0:
+		return false
+	if pos.distance_to(camp) < 240.0:
+		return false
+	for st in stones:
+		if pos.distance_to(st) < 140.0:
+			return false
+	var prev: Vector2 = camp
+	for i in range(stones.size()):
+		var sp2: Vector2 = stones[i]
+		if _dist_to_segment(pos, prev, sp2) < 72.0:
+			return false
+		prev = sp2
+	for pr in props:
+		if pos.distance_to(Vector2(pr["pos"])) < min_prop_dist:
+			return false
+	return true
+
+
+func _add_prop(ptype: String, pos: Vector2, sc: float, rot: float, srng: RandomNumberGenerator) -> void:
+	props.append({"type": ptype, "pos": pos, "scale": sc, "rot": rot, "seed": srng.randf() * 100.0})
+	var solid_r := 0.0
+	match ptype:
+		"pine":
+			solid_r = 24.0
+		"rock":
+			solid_r = 28.0
+		"crystal", "voidcrystal":
+			solid_r = 22.0
+		"stalagmite", "twistedtree":
+			solid_r = 24.0
+		"cactus", "palm":
+			solid_r = 18.0
+		"cabin":
+			solid_r = 62.0
+		"hut":
+			solid_r = 52.0
+	if solid_r > 0.0:
+		solid_circles.append([pos.x, pos.y - 6.0, solid_r * sc])
+
+
+func _build_scenery() -> void:
+	var srng := RandomNumberGenerator.new()
+	srng.seed = 20261223
+	props.clear()
+	creatures.clear()
+	solid_circles.clear()
+	_add_prop("cabin", Vector2(430, zone_top(1) + 625), 1.05, 0.0, srng)
+	_add_prop("hut", Vector2(2254, shore_y(2254) + 304), 1.0, 0.0, srng)
+	for si in [66, 74, 82, 88]:
+		var sp2: Vector2 = stones[si - 1]
+		for ang_i in range(8):
+			var a: float = float(ang_i) * TAU / 8.0 + 0.4
+			var cand: Vector2 = sp2 + Vector2(cos(a), sin(a)) * 150.0
+			if _scenery_pos_ok(cand, 60.0):
+				_add_prop("brazier", cand, 1.0, 0.0, srng)
+				break
+	var zone_types := [
+		["cactus", "drybush", "rock", "grass", "flower"],
+		["pine", "rock", "bush", "grass", "flower"],
+		["crystal", "stalagmite", "mushroom", "rock", "glowmushroom"],
+		["palm", "coral", "seaweed", "shell", "grass"],
+		["voidcrystal", "darkmushroom", "rock", "glowflower", "twistedtree"],
+	]
+	var zone_counts := [22, 26, 24, 24, 20]
+	for zi in range(5):
+		var types: Array = zone_types[zi]
+		for n in range(int(zone_counts[zi])):
+			for attempt in range(40):
+				var ptype: String = String(types[srng.randi_range(0, types.size() - 1)])
+				var pos := Vector2(srng.randf_range(70.0, WORLD_W - 70.0), zone_top(zi) + srng.randf_range(80.0, ZONE_H - 80.0))
+				if ptype == "coral" or ptype == "seaweed":
+					var sy: float = shore_y(pos.x) - srng.randf_range(40.0, 280.0)
+					if sy > zone_top(zi) + 60.0:
+						pos.y = sy
+				if _scenery_pos_ok(pos, 64.0):
+					_add_prop(ptype, pos, srng.randf_range(0.85, 1.25), srng.randf_range(0.0, TAU), srng)
+					break
+	props.sort_custom(_pos_less)
+	_spawn_creatures(srng)
+
+
+func _spawn_creatures(srng: RandomNumberGenerator) -> void:
+	var census := [
+		["camel", 2, 0, 55.0], ["scorpion", 3, 0, 30.0], ["rabbit", 3, 0, 85.0],
+		["goat", 3, 1, 60.0], ["deer", 2, 1, 75.0],
+		["bat", 4, 2, 95.0], ["spider", 3, 2, 40.0],
+		["crab", 3, 3, 45.0], ["gull", 3, 3, 110.0], ["fish", 5, 3, 70.0],
+		["wisp", 3, 4, 38.0],
+	]
+	for entry in census:
+		var ctype: String = String(entry[0])
+		var count: int = int(entry[1])
+		var zi: int = int(entry[2])
+		var speed: float = float(entry[3])
+		for k in range(count):
+			var home := _random_home(ctype, zi, srng)
+			creatures.append({
+				"type": ctype, "pos": home, "home": home, "target": home,
+				"speed": speed, "zone": zi, "wait": srng.randf_range(0.0, 1.5),
+				"phase": srng.randf_range(0.0, TAU), "dirx": 1.0, "seed": srng.randf() * 100.0,
+			})
+
+
+func _random_home(ctype: String, zi: int, srng: RandomNumberGenerator) -> Vector2:
+	for attempt in range(30):
+		var pos := Vector2.ZERO
+		if ctype == "fish":
+			var fx: float = srng.randf_range(150.0, WORLD_W - 150.0)
+			pos = Vector2(fx, srng.randf_range(zone_top(3) + 90.0, shore_y(fx) - 90.0))
+		else:
+			pos = Vector2(srng.randf_range(150.0, WORLD_W - 150.0), zone_top(zi) + srng.randf_range(130.0, ZONE_H - 130.0))
+		var ok := true
+		for st in stones:
+			if pos.distance_to(st) < 120.0:
+				ok = false
+				break
+		if ok:
+			return pos
+	return Vector2(1200, zone_top(zi) + ZONE_H * 0.5)
+
+
+func _clamp_creature_target(ctype: String, zi: int, target: Vector2) -> Vector2:
+	var t := target
+	t.x = clampf(t.x, 50.0, WORLD_W - 50.0)
+	if ctype == "fish":
+		t.y = clampf(t.y, zone_top(3) + 50.0, shore_y(t.x) - 40.0)
+	else:
+		t.y = clampf(t.y, zone_top(zi) + 50.0, zone_top(zi) + ZONE_H - 50.0)
+	return t
+
+
+func _update_creatures(delta: float) -> void:
+	if creatures.is_empty():
+		return
+	var player_pos := Vector2(999999.0, 999999.0)
+	if started and not players.is_empty():
+		player_pos = (players[current]["node"] as Node2D).position
+	for cr in creatures:
+		var pos: Vector2 = cr["pos"]
+		var target: Vector2 = cr["target"]
+		var home: Vector2 = cr["home"]
+		var ctype: String = String(cr["type"])
+		var zi: int = int(cr["zone"])
+		var speed: float = float(cr["speed"])
+		var wait: float = float(cr["wait"])
+		var phase: float = float(cr["phase"])
+		var dirx: float = float(cr["dirx"])
+		if ctype != "fish" and started and pos.distance_to(player_pos) < 125.0:
+			var away: Vector2 = pos - player_pos
+			if away.length() > 0.01:
+				target = _clamp_creature_target(ctype, zi, pos + away.normalized() * 230.0)
+				wait = 0.0
+		if wait > 0.0:
+			wait -= delta
+		else:
+			var to: Vector2 = target - pos
+			var dist: float = to.length()
+			if dist < 14.0:
+				wait = rng.randf_range(0.2, 1.8)
+				var ang: float = rng.randf_range(0.0, TAU)
+				var rad: float = rng.randf_range(90.0, 320.0)
+				target = _clamp_creature_target(ctype, zi, home + Vector2(cos(ang), sin(ang)) * rad)
+			else:
+				var step: Vector2 = to / dist * speed * delta
+				var nx: float = pos.x + step.x
+				if not _collides(nx, pos.y):
+					pos.x = nx
+				var ny: float = pos.y + step.y
+				if not _collides(pos.x, ny):
+					pos.y = ny
+				if absf(step.x) > 0.001:
+					dirx = 1.0 if step.x > 0.0 else -1.0
+				phase += delta * speed * 0.085
+		cr["pos"] = pos
+		cr["target"] = target
+		cr["wait"] = wait
+		cr["phase"] = phase
+		cr["dirx"] = dirx
+
+
+func _ellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
+	draw_set_transform(c, 0.0, Vector2(1.0, ry / maxf(rx, 0.01)))
+	draw_circle(Vector2.ZERO, rx, col)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _thick_line(a: Vector2, b: Vector2, w: float, col: Color) -> void:
+	draw_line(a, b, w, col, true)
+
+
+func _poly(points: Array, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for pp in points:
+		pts.append(pp)
+	draw_colored_polygon(pts, col)
+
+
+func _draw_prop(pr, t: float) -> void:
+	var ptype: String = String(pr["type"])
+	var pos: Vector2 = pr["pos"]
+	var sc: float = float(pr["scale"])
+	var rot: float = float(pr["rot"])
+	var sd: float = float(pr["seed"])
+	var sway: float = sin(t * 1.6 + sd) * 0.03
+	var pulse: float = 0.88 + 0.12 * sin(t * 2.4 + sd * 2.0)
+	match ptype:
+		"pine":
+			_ellipse(pos + Vector2(0, 6) * sc, 42.0 * sc, 10.0 * sc, Color(0, 0, 0, 0.22))
+			var trunk_top: Vector2 = pos + Vector2(sin(sway) * 12.0, -62.0) * sc
+			_thick_line(pos + Vector2(0, 4) * sc, trunk_top, 9.0 * sc, Color(0.36, 0.23, 0.13))
+			_thick_line(trunk_top, trunk_top + Vector2(-18, -16) * sc, 5.0 * sc, Color(0.36, 0.23, 0.13))
+			_thick_line(trunk_top, trunk_top + Vector2(18, -12) * sc, 5.0 * sc, Color(0.36, 0.23, 0.13))
+			var tiers := [[0.0, 64.0, 58.0], [1.0, 42.0, 48.0], [2.0, 22.0, 40.0]]
+			for tier in tiers:
+				var ly: float = float(tier[0]) * -26.0
+				var lw: float = float(tier[2])
+				var bx: float = pos.x + sin(sway) * (12.0 - float(tier[0]) * 4.0) * sc
+				var base_y: float = pos.y + ly * sc + 6.0 * sc - 42.0 * sc
+				_poly([Vector2(bx - lw, base_y), Vector2(bx + lw, base_y), Vector2(bx, base_y - 62.0 * sc)], Color(0.13, 0.32, 0.19))
+				_poly([Vector2(bx - lw * 0.55, base_y - 28.0 * sc), Vector2(bx + lw * 0.55, base_y - 28.0 * sc), Vector2(bx, base_y - 62.0 * sc)], Color(0.2, 0.45, 0.26))
+		"cactus":
+			_ellipse(pos + Vector2(0, 6) * sc, 26.0 * sc, 7.0 * sc, Color(0, 0, 0, 0.18))
+			var swayx: float = sin(sway) * 60.0 * sc
+			_thick_line(pos + Vector2(0, 4) * sc, pos + Vector2(swayx, -72.0) * sc, 15.0 * sc, Color(0.24, 0.52, 0.3))
+			_thick_line(pos + Vector2(swayx * 0.4, -34.0) * sc, pos + Vector2(swayx * 0.4 - 20.0, -34.0) * sc, 10.0 * sc, Color(0.24, 0.52, 0.3))
+			_thick_line(pos + Vector2(swayx * 0.4 - 20.0, -34.0) * sc, pos + Vector2(swayx * 0.4 - 20.0, -58.0) * sc, 10.0 * sc, Color(0.24, 0.52, 0.3))
+			_thick_line(pos + Vector2(swayx * 0.6, -44.0) * sc, pos + Vector2(swayx * 0.6 + 18.0, -44.0) * sc, 10.0 * sc, Color(0.24, 0.52, 0.3))
+			_thick_line(pos + Vector2(swayx * 0.6 + 18.0, -44.0) * sc, pos + Vector2(swayx * 0.6 + 18.0, -64.0) * sc, 10.0 * sc, Color(0.24, 0.52, 0.3))
+			draw_circle(pos + Vector2(swayx, -74.0) * sc, 5.0 * sc, Color(0.95, 0.45, 0.55))
+		"drybush":
+			_ellipse(pos + Vector2(0, 4) * sc, 24.0 * sc, 6.0 * sc, Color(0, 0, 0, 0.15))
+			for i in range(5):
+				var a: float = -1.2 + float(i) * 0.6 + sin(sway + float(i)) * 0.06
+				var tip: Vector2 = pos + Vector2(sin(a), -cos(a)) * 30.0 * sc
+				_thick_line(pos, tip, 2.5 * sc, Color(0.55, 0.42, 0.25))
+		"palm":
+			_ellipse(pos + Vector2(0, 6) * sc, 44.0 * sc, 10.0 * sc, Color(0, 0, 0, 0.2))
+			var lean: float = sin(rot) * 0.35
+			var top: Vector2 = pos + Vector2(lean * 46.0, -88.0) * sc
+			_thick_line(pos, top, 10.0 * sc, Color(0.5, 0.36, 0.22))
+			for i in range(6):
+				var a: float = float(i) * TAU / 6.0 + rot + sway
+				var endp: Vector2 = top + Vector2(cos(a), sin(a) * 0.55 + 0.35) * 52.0 * sc
+				var midp: Vector2 = top + Vector2(cos(a), sin(a) * 0.55 - 0.3) * 30.0 * sc
+				_thick_line(top, midp, 4.0 * sc, Color(0.25, 0.55, 0.28))
+				_thick_line(midp, endp, 3.0 * sc, Color(0.25, 0.55, 0.28))
+			draw_circle(top + Vector2(-6, 4) * sc, 5.0 * sc, Color(0.45, 0.32, 0.18))
+			draw_circle(top + Vector2(6, 6) * sc, 5.0 * sc, Color(0.45, 0.32, 0.18))
+		"coral":
+			_ellipse(pos + Vector2(0, 6) * sc, 28.0 * sc, 8.0 * sc, Color(0, 0, 0, 0.2))
+			var wig: float = sin(t * 2.0 + sd) * 4.0 * sc
+			_thick_line(pos, pos + Vector2(wig, -34.0) * sc, 8.0 * sc, Color(0.95, 0.45, 0.4))
+			_thick_line(pos + Vector2(wig * 0.4, -18.0) * sc, pos + Vector2(-16.0 + wig, -38.0) * sc, 6.0 * sc, Color(0.95, 0.45, 0.4))
+			_thick_line(pos + Vector2(wig * 0.4, -22.0) * sc, pos + Vector2(16.0 + wig, -42.0) * sc, 6.0 * sc, Color(0.98, 0.58, 0.45))
+			draw_circle(pos + Vector2(-16.0 + wig, -38.0) * sc, 4.0 * sc, Color(0.98, 0.65, 0.55))
+			draw_circle(pos + Vector2(16.0 + wig, -42.0) * sc, 4.0 * sc, Color(0.98, 0.65, 0.55))
+		"seaweed":
+			var wig2: float = sin(t * 1.8 + sd) * 10.0 * sc
+			var basep: Vector2 = pos + Vector2(0, 8) * sc
+			_thick_line(basep, basep + Vector2(wig2 * 0.4, -26.0) * sc, 6.0 * sc, Color(0.2, 0.6, 0.4))
+			_thick_line(basep + Vector2(wig2 * 0.4, -26.0) * sc, basep + Vector2(wig2, -50.0) * sc, 4.0 * sc, Color(0.25, 0.7, 0.45))
+			_thick_line(basep + Vector2(8, 0) * sc, basep + Vector2(12.0 + wig2 * 0.5, -34.0) * sc, 4.0 * sc, Color(0.2, 0.62, 0.42))
+		"shell":
+			_ellipse(pos + Vector2(0, 2) * sc, 14.0 * sc, 9.0 * sc, Color(0.95, 0.85, 0.7))
+			draw_arc(pos, 13.0 * sc, PI, TAU, 16, Color(0.8, 0.6, 0.45), 2.0 * sc)
+			draw_arc(pos, 8.0 * sc, PI, TAU, 12, Color(0.8, 0.6, 0.45), 1.5 * sc)
+		"crystal":
+			_ellipse(pos + Vector2(0, 5) * sc, 26.0 * sc, 7.0 * sc, Color(0, 0, 0, 0.3))
+			var cc: Color = Color(0.55, 0.85, 1.0, pulse)
+			_poly([pos + Vector2(-16, 4) * sc, pos + Vector2(-4, -58) * sc, pos + Vector2(8, 4) * sc], cc)
+			_poly([pos + Vector2(4, 4) * sc, pos + Vector2(16, -40) * sc, pos + Vector2(24, 4) * sc], Color(0.45, 0.75, 1.0, pulse))
+			_thick_line(pos + Vector2(-4, -58) * sc, pos + Vector2(-4, -20) * sc, 2.0 * sc, Color(1, 1, 1, 0.6 * pulse))
+		"voidcrystal":
+			_ellipse(pos + Vector2(0, 5) * sc, 26.0 * sc, 7.0 * sc, Color(0, 0, 0, 0.35))
+			_poly([pos + Vector2(-15, 4) * sc, pos + Vector2(-3, -52) * sc, pos + Vector2(9, 4) * sc], Color(0.65, 0.4, 0.95, pulse))
+			_poly([pos + Vector2(5, 4) * sc, pos + Vector2(15, -36) * sc, pos + Vector2(23, 4) * sc], Color(0.45, 0.3, 0.85, pulse))
+			draw_circle(pos + Vector2(-3, -30) * sc, 5.0 * sc * pulse, Color(1, 0.9, 1, 0.8))
+		"stalagmite":
+			_poly([pos + Vector2(-20, 6) * sc, pos + Vector2(-6, -56) * sc, pos + Vector2(8, 6) * sc], Color(0.42, 0.4, 0.46))
+			_poly([pos + Vector2(4, 6) * sc, pos + Vector2(13, -38) * sc, pos + Vector2(22, 6) * sc], Color(0.5, 0.48, 0.54))
+			_poly([pos + Vector2(-6, -56) * sc, pos + Vector2(-2, -30) * sc, pos + Vector2(2, 6) * sc], Color(0.58, 0.56, 0.62))
+		"mushroom":
+			_ellipse(pos + Vector2(0, 5) * sc, 22.0 * sc, 6.0 * sc, Color(0, 0, 0, 0.2))
+			_thick_line(pos, pos + Vector2(0, -26) * sc, 10.0 * sc, Color(0.9, 0.85, 0.75))
+			_poly([pos + Vector2(-24, -24) * sc, pos + Vector2(24, -24) * sc, pos + Vector2(0, -48) * sc], Color(0.85, 0.35, 0.3))
+			draw_circle(pos + Vector2(-10, -34) * sc, 4.0 * sc, Color(1, 0.95, 0.9))
+			draw_circle(pos + Vector2(8, -30) * sc, 3.0 * sc, Color(1, 0.95, 0.9))
+		"glowmushroom":
+			_ellipse(pos + Vector2(0, 5) * sc, 20.0 * sc, 6.0 * sc, Color(0, 0, 0, 0.25))
+			_thick_line(pos, pos + Vector2(0, -22) * sc, 8.0 * sc, Color(0.75, 0.8, 0.9))
+			_ellipse(pos + Vector2(0, -26) * sc, 20.0 * sc, 12.0 * sc, Color(0.4, 0.9, 0.9, pulse))
+			draw_circle(pos + Vector2(0, -26) * sc, 5.0 * sc * pulse, Color(0.9, 1, 1, 0.9))
+		"darkmushroom":
+			_ellipse(pos + Vector2(0, 5) * sc, 22.0 * sc, 6.0 * sc, Color(0, 0, 0, 0.3))
+			_thick_line(pos, pos + Vector2(sin(sway) * 8.0, -30) * sc, 9.0 * sc, Color(0.35, 0.28, 0.45))
+			var capc: Vector2 = pos + Vector2(sin(sway) * 10.0, -34) * sc
+			_ellipse(capc, 26.0 * sc, 14.0 * sc, Color(0.4, 0.25, 0.6, pulse))
+			draw_circle(capc + Vector2(0, -4) * sc, 4.0 * sc * pulse, Color(0.85, 0.6, 1.0, 0.85))
+		"glowflower":
+			for i in range(4):
+				var a2: float = float(i) * TAU / 4.0 + sd
+				var tp: Vector2 = pos + Vector2(cos(a2), sin(a2)) * 16.0 * sc
+				_thick_line(pos, tp + Vector2(0, -18) * sc, 2.5 * sc, Color(0.3, 0.7, 0.5))
+				draw_circle(tp + Vector2(sin(t * 2.0 + sd + float(i)) * 3.0, -20) * sc, 4.5 * sc * pulse, Color(0.75, 0.6, 1.0, 0.9))
+		"twistedtree":
+			_ellipse(pos + Vector2(0, 6) * sc, 34.0 * sc, 8.0 * sc, Color(0, 0, 0, 0.3))
+			var bend: float = sin(t * 0.9 + sd) * 5.0 * sc
+			var mid1: Vector2 = pos + Vector2(6, -50) * sc
+			var mid2: Vector2 = pos + Vector2(-8 + bend, -92) * sc
+			_thick_line(pos, mid1, 13.0 * sc, Color(0.22, 0.16, 0.26))
+			_thick_line(mid1, mid2, 9.0 * sc, Color(0.22, 0.16, 0.26))
+			_thick_line(mid2, mid2 + Vector2(-28, -22) * sc, 5.0 * sc, Color(0.22, 0.16, 0.26))
+			_thick_line(mid2, mid2 + Vector2(26, -18) * sc, 5.0 * sc, Color(0.22, 0.16, 0.26))
+			_thick_line(mid2, mid2 + Vector2(bend, -26) * sc, 5.0 * sc, Color(0.22, 0.16, 0.26))
+			draw_circle(mid2 + Vector2(-28, -22) * sc, 4.0 * sc * pulse, Color(0.7, 0.5, 1.0, 0.9))
+			draw_circle(mid2 + Vector2(26, -18) * sc, 4.0 * sc * pulse, Color(0.7, 0.5, 1.0, 0.9))
+		"rock":
+			_ellipse(pos + Vector2(0, 5) * sc, 30.0 * sc, 8.0 * sc, Color(0, 0, 0, 0.25))
+			_poly([pos + Vector2(-28, 4) * sc, pos + Vector2(-14, -24) * sc, pos + Vector2(8, -30) * sc, pos + Vector2(26, -6) * sc, pos + Vector2(28, 4) * sc], Color(0.5, 0.47, 0.42))
+			_poly([pos + Vector2(-14, -24) * sc, pos + Vector2(8, -30) * sc, pos + Vector2(6, -8) * sc], Color(0.62, 0.58, 0.52))
+		"bush":
+			_ellipse(pos + Vector2(0, 5) * sc, 26.0 * sc, 7.0 * sc, Color(0, 0, 0, 0.2))
+			for i in range(6):
+				var a3: float = float(i) * TAU / 6.0 + sd
+				var cc2: Vector2 = pos + Vector2(cos(a3) * 14.0, -12.0 + sin(a3) * 6.0) * sc
+				draw_circle(cc2, 12.0 * sc, Color(0.25, 0.5, 0.25))
+			draw_circle(pos + Vector2(0, -18) * sc, 13.0 * sc, Color(0.3, 0.58, 0.3))
+			draw_circle(pos + Vector2(-8, -22) * sc, 3.0 * sc, Color(0.95, 0.4, 0.4))
+			draw_circle(pos + Vector2(9, -14) * sc, 3.0 * sc, Color(0.95, 0.4, 0.4))
+		"grass":
+			var wig3: float = sin(t * 2.2 + sd) * 5.0 * sc
+			_thick_line(pos, pos + Vector2(wig3 - 8.0, -22) * sc, 2.5 * sc, Color(0.4, 0.65, 0.3))
+			_thick_line(pos, pos + Vector2(wig3, -28) * sc, 2.5 * sc, Color(0.48, 0.72, 0.35))
+			_thick_line(pos, pos + Vector2(wig3 + 8.0, -20) * sc, 2.5 * sc, Color(0.36, 0.6, 0.28))
+		"flower":
+			_thick_line(pos, pos + Vector2(sin(sway) * 6.0, -20) * sc, 2.5 * sc, Color(0.3, 0.6, 0.32))
+			var hc: Vector2 = pos + Vector2(sin(sway) * 8.0, -22) * sc
+			for i in range(5):
+				var a4: float = float(i) * TAU / 5.0
+				draw_circle(hc + Vector2(cos(a4), sin(a4)) * 6.0 * sc, 4.0 * sc, Color(0.98, 0.75, 0.35))
+			draw_circle(hc, 3.5 * sc, Color(0.95, 0.5, 0.3))
+		"brazier":
+			_ellipse(pos + Vector2(0, 5) * sc, 20.0 * sc, 6.0 * sc, Color(0, 0, 0, 0.3))
+			_thick_line(pos, pos + Vector2(0, -26) * sc, 6.0 * sc, Color(0.3, 0.28, 0.3))
+			_poly([pos + Vector2(-16, -26) * sc, pos + Vector2(16, -26) * sc, pos + Vector2(10, -36) * sc, pos + Vector2(-10, -36) * sc], Color(0.35, 0.32, 0.35))
+			var fh: float = (0.9 + 0.25 * sin(t * 9.0 + sd)) * sc
+			_poly([pos + Vector2(-8, -36) * sc, pos + Vector2(0, -36 - 22 * fh) * sc, pos + Vector2(8, -36) * sc], Color(1.0, 0.6, 0.2, 0.95))
+			_poly([pos + Vector2(-4, -36) * sc, pos + Vector2(0, -36 - 12 * fh) * sc, pos + Vector2(4, -36) * sc], Color(1.0, 0.85, 0.4, 0.95))
+		"cabin":
+			_ellipse(pos + Vector2(0, 10) * sc, 92.0 * sc, 18.0 * sc, Color(0, 0, 0, 0.25))
+			var wall := Rect2(pos + Vector2(-70, -58) * sc, Vector2(140, 66) * sc)
+			draw_rect(wall, Color(0.48, 0.33, 0.2))
+			for i in range(4):
+				draw_line(pos + Vector2(-70, -44 + float(i) * 16.0) * sc, pos + Vector2(70, -44 + float(i) * 16.0) * sc, 2.0 * sc, Color(0.38, 0.25, 0.15))
+			var chim := Rect2(pos + Vector2(38, -96) * sc, Vector2(18, 40) * sc)
+			draw_rect(chim, Color(0.45, 0.42, 0.4))
+			var smokec: Vector2 = pos + Vector2(47, -100) * sc
+			for i in range(3):
+				var rise: float = fmod(t * 14.0 + sd + float(i) * 22.0, 66.0)
+				var sr: float = (5.0 + rise * 0.18) * sc
+				draw_circle(smokec + Vector2(sin(t * 1.5 + float(i)) * 5.0, -rise) * sc, sr, Color(0.9, 0.9, 0.92, 0.35 * (1.0 - rise / 66.0)))
+			_poly([pos + Vector2(-84, -54) * sc, pos + Vector2(0, -118) * sc, pos + Vector2(84, -54) * sc], Color(0.3, 0.42, 0.3))
+			_poly([pos + Vector2(-84, -54) * sc, pos + Vector2(0, -118) * sc, pos + Vector2(0, -54) * sc], Color(0.36, 0.5, 0.36))
+			var door := Rect2(pos + Vector2(-14, -34) * sc, Vector2(28, 42) * sc)
+			draw_rect(door, Color(0.32, 0.2, 0.12))
+			draw_rect(Rect2(pos + Vector2(-52, -42) * sc, Vector2(24, 22) * sc), Color(1.0, 0.8, 0.4))
+			draw_rect(Rect2(pos + Vector2(28, -42) * sc, Vector2(24, 22) * sc), Color(1.0, 0.8, 0.4))
+			draw_rect(Rect2(pos + Vector2(-52, -42) * sc, Vector2(24, 3) * sc), Color(0.4, 0.28, 0.16))
+			draw_rect(Rect2(pos + Vector2(28, -42) * sc, Vector2(24, 3) * sc), Color(0.4, 0.28, 0.16))
+		"hut":
+			_ellipse(pos + Vector2(0, 8) * sc, 66.0 * sc, 14.0 * sc, Color(0, 0, 0, 0.25))
+			var wall2 := Rect2(pos + Vector2(-52, -44) * sc, Vector2(104, 52) * sc)
+			draw_rect(wall2, Color(0.62, 0.5, 0.34))
+			_poly([pos + Vector2(-66, -42) * sc, pos + Vector2(0, -82) * sc, pos + Vector2(66, -42) * sc], Color(0.78, 0.66, 0.4))
+			for i in range(5):
+				var lx: float = -48.0 + float(i) * 24.0
+				_thick_line(pos + Vector2(lx, -44) * sc, pos + Vector2(lx * 0.4, -76) * sc, 2.0 * sc, Color(0.6, 0.48, 0.3))
+			var door2 := Rect2(pos + Vector2(-11, -26) * sc, Vector2(22, 34) * sc)
+			draw_rect(door2, Color(0.4, 0.28, 0.18))
+			draw_circle(pos + Vector2(-34, -30) * sc, 5.0 * sc, Color(1.0, 0.82, 0.42))
+		_:
+			pass
+
+
+func _mirr(p: Vector2, c: Vector2, dirx: float) -> Vector2:
+	return c + Vector2(p.x * dirx, p.y)
+
+
+func _draw_leg(a: Vector2, b: Vector2, w: float, col: Color) -> void:
+	_thick_line(a, b, w, col)
+
+
+func _draw_creature(cr, t: float) -> void:
+	var ctype: String = String(cr["type"])
+	var pos: Vector2 = cr["pos"]
+	var ph: float = float(cr["phase"])
+	var dirx: float = float(cr["dirx"])
+	var sd: float = float(cr["seed"])
+	var moving: bool = float(cr["wait"]) <= 0.0 and pos.distance_to(Vector2(cr["target"])) > 6.0
+	var sw: float = sin(ph) if moving else 0.0
+	var sw2: float = sin(ph + PI) if moving else 0.0
+	var bob: float = -absf(sin(ph)) * 3.0 if moving else sin(t * 2.0 + sd) * 1.0
+	var base: Vector2 = pos + Vector2(0, bob)
+	match ctype:
+		"camel":
+			_ellipse(pos + Vector2(0, 6), 44.0, 9.0, Color(0, 0, 0, 0.2))
+			var topy: float = -34.0
+			var hip: Vector2 = _mirr(Vector2(-24, topy), base, dirx)
+			var sh: Vector2 = _mirr(Vector2(24, topy), base, dirx)
+			_thick_line(hip, sh, 24.0, Color(0.8, 0.62, 0.38))
+			_ellipse(base + Vector2(0, topy - 10), 20.0, 13.0, Color(0.85, 0.68, 0.44))
+			var neck_base: Vector2 = _mirr(Vector2(30, topy - 8), base, dirx)
+			var neck_top: Vector2 = _mirr(Vector2(44, topy - 34), base, dirx)
+			_thick_line(neck_base, neck_top, 13.0, Color(0.8, 0.62, 0.38))
+			var head: Vector2 = _mirr(Vector2(52, topy - 36), base, dirx)
+			_ellipse(head, 10.0, 7.0, Color(0.85, 0.68, 0.44))
+			var ear: Vector2 = _mirr(Vector2(46, topy - 44), base, dirx)
+			draw_circle(ear, 3.5, Color(0.75, 0.58, 0.36))
+			var eye: Vector2 = _mirr(Vector2(54, topy - 38), base, dirx)
+			draw_circle(eye, 2.0, Color(0.15, 0.1, 0.06))
+			var tail_tip: Vector2 = _mirr(Vector2(-36, topy + 16 + sin(t * 3.0 + sd) * 4.0), base, dirx)
+			_thick_line(hip, tail_tip, 4.0, Color(0.75, 0.58, 0.36))
+			draw_circle(tail_tip, 3.5, Color(0.4, 0.3, 0.18))
+			for lx in [-20.0, 20.0]:
+				var phoff: float = sw if lx > 0.0 else sw2
+				var knee: Vector2 = _mirr(Vector2(lx + phoff * 6.0, -16), base, dirx)
+				var foot: Vector2 = _mirr(Vector2(lx + phoff * 14.0, 0), base, dirx)
+				_thick_line(sh + Vector2(0, -2), knee, 7.0, Color(0.78, 0.6, 0.37))
+				_draw_leg(knee, foot, 6.0, Color(0.78, 0.6, 0.37))
+			for lx2 in [-26.0, 16.0]:
+				var phoff2: float = sw2 if lx2 > 20.0 else sw
+				var knee2: Vector2 = _mirr(Vector2(lx2 + phoff2 * 6.0, -16), base, dirx)
+				var foot2: Vector2 = _mirr(Vector2(lx2 + phoff2 * 14.0, 0), base, dirx)
+				_thick_line(hip + Vector2(0, -2), knee2, 8.0, Color(0.7, 0.54, 0.33))
+				_draw_leg(knee2, foot2, 6.0, Color(0.7, 0.54, 0.33))
+		"scorpion":
+			_ellipse(pos + Vector2(0, 8), 26.0, 6.0, Color(0, 0, 0, 0.25))
+			_ellipse(base + Vector2(0, -12), 20.0, 11.0, Color(0.62, 0.42, 0.2))
+			var hd: Vector2 = _mirr(Vector2(20, -12), base, dirx)
+			_ellipse(hd, 9.0, 7.0, Color(0.7, 0.48, 0.24))
+			draw_circle(_mirr(Vector2(23, -14), base, dirx), 2.0, Color(0.1, 0.06, 0.03))
+			for sgn in [1.0, -1.0]:
+				var claw: Vector2 = _mirr(Vector2(32, -10 + sgn * 6.0), base, dirx)
+				_ellipse(claw, 7.0, 5.0, Color(0.72, 0.5, 0.26))
+			var seg1: Vector2 = _mirr(Vector2(-18, -18), base, dirx)
+			var seg2: Vector2 = _mirr(Vector2(-30, -30), base, dirx)
+			var seg3: Vector2 = _mirr(Vector2(-24, -44), base, dirx)
+			var sting: Vector2 = _mirr(Vector2(-32, -50), base, dirx)
+			_thick_line(_mirr(Vector2(-16, -14), base, dirx), seg1, 8.0, Color(0.62, 0.42, 0.2))
+			_thick_line(seg1, seg2, 7.0, Color(0.66, 0.45, 0.22))
+			_thick_line(seg2, seg3, 6.0, Color(0.7, 0.48, 0.24))
+			_thick_line(seg3, sting, 5.0, Color(0.72, 0.5, 0.26))
+			draw_circle(sting, 4.0, Color(0.85, 0.35, 0.25))
+			for li in range(3):
+				var lx3: float = -10.0 + float(li) * 10.0
+				var phoff3: float = sw if li % 2 == 0 else sw2
+				var knee3: Vector2 = _mirr(Vector2(lx3 + phoff3 * 4.0, -6), base, dirx)
+				var foot3: Vector2 = _mirr(Vector2(lx3 + phoff3 * 8.0, 2), base, dirx)
+				_thick_line(base + Vector2(lx3 * dirx, -10), knee3, 3.0, Color(0.55, 0.37, 0.18))
+				_draw_leg(knee3, foot3, 2.5, Color(0.55, 0.37, 0.18))
+		"rabbit":
+			_ellipse(pos + Vector2(0, 5), 20.0, 5.0, Color(0, 0, 0, 0.18))
+			_ellipse(base + Vector2(0, -12), 15.0, 11.0, Color(0.92, 0.9, 0.88))
+			var hd2: Vector2 = _mirr(Vector2(13, -20), base, dirx)
+			_ellipse(hd2, 8.0, 7.0, Color(0.95, 0.93, 0.9))
+			draw_circle(_mirr(Vector2(16, -21), base, dirx), 1.8, Color(0.12, 0.1, 0.1))
+			draw_circle(_mirr(Vector2(20, -19), base, dirx), 2.0, Color(0.95, 0.6, 0.65))
+			for sgn2 in [1.0, -1.0]:
+				var ear_tip: Vector2 = _mirr(Vector2(10 + sgn2 * 2.0, -44 + (4.0 if moving else 0.0)), base, dirx)
+				var ear_base: Vector2 = _mirr(Vector2(12, -26), base, dirx)
+				_thick_line(ear_base, ear_tip, 5.0, Color(0.92, 0.9, 0.88))
+				var inner: Vector2 = (ear_base + ear_tip) * 0.5
+				draw_circle(inner, 2.0, Color(0.95, 0.7, 0.72))
+			var tail2: Vector2 = _mirr(Vector2(-15, -14), base, dirx)
+			draw_circle(tail2, 5.0, Color(1, 1, 1))
+			for lx4 in [-8.0, 8.0]:
+				var phoff4: float = sw if lx4 > 0.0 else sw2
+				var foot4: Vector2 = _mirr(Vector2(lx4 + phoff4 * 10.0, 0), base, dirx)
+				_thick_line(base + Vector2(lx4 * dirx, -6), foot4, 4.0, Color(0.88, 0.86, 0.84))
+		"goat":
+			_ellipse(pos + Vector2(0, 6), 32.0, 8.0, Color(0, 0, 0, 0.2))
+			var body_y: float = -26.0
+			_thick_line(_mirr(Vector2(-18, body_y), base, dirx), _mirr(Vector2(18, body_y), base, dirx), 19.0, Color(0.88, 0.84, 0.78))
+			_ellipse(_mirr(Vector2(0, body_y), base, dirx), 19.0, 12.0, Color(0.88, 0.84, 0.78))
+			var hd3: Vector2 = _mirr(Vector2(24, body_y - 12), base, dirx)
+			_ellipse(hd3, 9.0, 8.0, Color(0.9, 0.86, 0.8))
+			var muzzle: Vector2 = _mirr(Vector2(31, body_y - 8), base, dirx)
+			_ellipse(muzzle, 5.0, 4.0, Color(0.82, 0.76, 0.68))
+			draw_circle(_mirr(Vector2(26, body_y - 14), base, dirx), 2.0, Color(0.12, 0.1, 0.08))
+			for sgn3 in [1.0, -1.0]:
+				var horn: Vector2 = _mirr(Vector2(20, body_y - 22), base, dirx)
+				_thick_line(hd3 + Vector2(0, -6), horn, 3.0, Color(0.7, 0.62, 0.5))
+			var beard: Vector2 = _mirr(Vector2(27, body_y - 2), base, dirx)
+			_thick_line(hd3 + Vector2(2, 4), beard, 4.0, Color(0.8, 0.75, 0.68))
+			var tail3: Vector2 = _mirr(Vector2(-20, body_y - 4 + sin(t * 6.0 + sd) * 2.0), base, dirx)
+			_thick_line(_mirr(Vector2(-18, body_y), base, dirx), tail3, 4.0, Color(0.85, 0.8, 0.72))
+			for lx5 in [-14.0, -6.0, 10.0, 18.0]:
+				var phoff5: float = sw if lx5 > 0.0 else sw2
+				var knee5: Vector2 = _mirr(Vector2(lx5 + phoff5 * 5.0, -12), base, dirx)
+				var foot5: Vector2 = _mirr(Vector2(lx5 + phoff5 * 11.0, 0), base, dirx)
+				_thick_line(base + Vector2(lx5 * dirx, body_y + 4), knee5, 5.0, Color(0.85, 0.8, 0.72))
+				_draw_leg(knee5, foot5, 4.0, Color(0.85, 0.8, 0.72))
+		"deer":
+			_ellipse(pos + Vector2(0, 6), 36.0, 8.0, Color(0, 0, 0, 0.2))
+			var body_y2: float = -34.0
+			_thick_line(_mirr(Vector2(-22, body_y2), base, dirx), _mirr(Vector2(22, body_y2), base, dirx), 20.0, Color(0.72, 0.48, 0.3))
+			_ellipse(_mirr(Vector2(0, body_y2), base, dirx), 22.0, 14.0, Color(0.72, 0.48, 0.3))
+			draw_circle(_mirr(Vector2(-4, body_y2 - 4), base, dirx), 4.0, Color(0.95, 0.88, 0.75))
+			draw_circle(_mirr(Vector2(8, body_y2 + 2), base, dirx), 3.0, Color(0.95, 0.88, 0.75))
+			var neck4: Vector2 = _mirr(Vector2(26, body_y2 - 6), base, dirx)
+			var hd4: Vector2 = _mirr(Vector2(34, body_y2 - 26), base, dirx)
+			_thick_line(_mirr(Vector2(20, body_y2), base, dirx), neck4, 11.0, Color(0.72, 0.48, 0.3))
+			_thick_line(neck4, hd4, 9.0, Color(0.75, 0.52, 0.33))
+			_ellipse(hd4, 9.0, 7.0, Color(0.78, 0.55, 0.36))
+			draw_circle(_mirr(Vector2(38, body_y2 - 28), base, dirx), 2.0, Color(0.12, 0.08, 0.05))
+			var nose4: Vector2 = _mirr(Vector2(42, body_y2 - 24), base, dirx)
+			draw_circle(nose4, 2.5, Color(0.2, 0.12, 0.08))
+			for sgn4 in [1.0, -1.0]:
+				var ant1: Vector2 = _mirr(Vector2(30, body_y2 - 40), base, dirx)
+				var ant2: Vector2 = _mirr(Vector2(38, body_y2 - 48), base, dirx)
+				_thick_line(hd4 + Vector2(-2 * dirx * sgn4, -6), ant1, 2.5, Color(0.6, 0.48, 0.34))
+				_thick_line(ant1, ant2, 2.0, Color(0.6, 0.48, 0.34))
+			var tail4: Vector2 = _mirr(Vector2(-26, body_y2 - 6), base, dirx)
+			draw_circle(tail4, 4.5, Color(0.95, 0.9, 0.8))
+			for lx6 in [-16.0, -8.0, 12.0, 20.0]:
+				var phoff6: float = sw if lx6 > 0.0 else sw2
+				var knee6: Vector2 = _mirr(Vector2(lx6 + phoff6 * 5.0, -16), base, dirx)
+				var foot6: Vector2 = _mirr(Vector2(lx6 + phoff6 * 12.0, 0), base, dirx)
+				_thick_line(base + Vector2(lx6 * dirx, body_y2 + 6), knee6, 5.0, Color(0.68, 0.45, 0.28))
+				_draw_leg(knee6, foot6, 4.0, Color(0.68, 0.45, 0.28))
+		"bat":
+			var flap: float = sin(ph * 2.4 + t * 6.0) * 10.0
+			var hover_y: float = -46.0 + sin(t * 2.6 + sd) * 6.0
+			var bc: Vector2 = pos + Vector2(0, hover_y)
+			for sgn5 in [1.0, -1.0]:
+				var wingtip: Vector2 = bc + Vector2(sgn5 * 34.0, -6.0 + flap * 0.6)
+				var wingmid: Vector2 = bc + Vector2(sgn5 * 18.0, -12.0 + flap)
+				var wingbase: Vector2 = bc + Vector2(sgn5 * 6.0, 0)
+				_poly([wingbase, wingmid, wingtip, bc + Vector2(sgn5 * 16.0, 8.0)], Color(0.32, 0.24, 0.42, 0.95))
+			_ellipse(bc, 11.0, 9.0, Color(0.42, 0.32, 0.52))
+			_ellipse(bc + Vector2(0, -8), 8.0, 6.0, Color(0.48, 0.38, 0.58))
+			for sgn6 in [1.0, -1.0]:
+				draw_circle(bc + Vector2(sgn6 * 4.0, -10), 2.2, Color(0.95, 0.3, 0.3))
+				_poly([bc + Vector2(sgn6 * 6.0, -14), bc + Vector2(sgn6 * 9.0, -20), bc + Vector2(sgn6 * 4.0, -18)], Color(0.42, 0.32, 0.52))
+			_thick_line(bc + Vector2(-4, 6), bc + Vector2(-6, 12 + sin(t * 8.0 + sd) * 2.0), 2.5, Color(0.35, 0.28, 0.45))
+			_thick_line(bc + Vector2(4, 6), bc + Vector2(6, 12 + cos(t * 8.0 + sd) * 2.0), 2.5, Color(0.35, 0.28, 0.45))
+		"spider":
+			_ellipse(pos + Vector2(0, 6), 26.0, 6.0, Color(0, 0, 0, 0.25))
+			var ab: Vector2 = _mirr(Vector2(-12, -16), base, dirx)
+			_ellipse(ab, 13.0, 11.0, Color(0.3, 0.24, 0.34))
+			draw_circle(ab + Vector2(-4, -4), 3.5, Color(0.55, 0.3, 0.5))
+			var hd5: Vector2 = _mirr(Vector2(8, -12), base, dirx)
+			_ellipse(hd5, 9.0, 7.0, Color(0.36, 0.3, 0.42))
+			for sgn7 in [1.0, -1.0]:
+				draw_circle(hd5 + Vector2(sgn7 * 3.0, -2), 1.8, Color(1, 0.25, 0.3))
+			for li2 in range(4):
+				var lx7: float = -8.0 + float(li2) * 6.0
+				for side in [1.0, -1.0]:
+					var phoff7: float = sw if (li2 % 2 == 0) == (side > 0.0) else sw2
+					var knee7: Vector2 = base + Vector2(lx7 * dirx + phoff7 * 4.0, -14.0)
+					knee7.x += side * 16.0 * dirx
+					knee7.y -= 6.0
+					var foot7: Vector2 = base + Vector2(lx7 * dirx + phoff7 * 9.0, 2.0)
+					foot7.x += side * 22.0 * dirx
+					_thick_line(base + Vector2(lx7 * dirx, -8), knee7, 3.0, Color(0.28, 0.22, 0.36))
+					_draw_leg(knee7, foot7, 2.5, Color(0.28, 0.22, 0.36))
+		"crab":
+			_ellipse(pos + Vector2(0, 6), 24.0, 5.0, Color(0, 0, 0, 0.2))
+			_ellipse(base + Vector2(0, -10), 16.0, 10.0, Color(0.9, 0.42, 0.3))
+			for sgn8 in [1.0, -1.0]:
+				var claw2: Vector2 = _mirr(Vector2(18, -14 + sgn8 * 4.0), base, dirx)
+				_ellipse(claw2, 8.0, 6.0, Color(0.95, 0.5, 0.36))
+				_thick_line(base + Vector2(sgn8 * 8.0 * dirx, -8), claw2, 4.0, Color(0.85, 0.38, 0.28))
+			for li3 in range(3):
+				var lx8: float = -10.0 + float(li3) * 10.0
+				for side2 in [1.0, -1.0]:
+					var phoff8: float = sw if (li3 % 2 == 0) == (side2 > 0.0) else sw2
+					var knee8: Vector2 = base + Vector2((lx8 + phoff8 * 4.0) * dirx, -4.0)
+					knee8.x += side2 * 14.0
+					var foot8: Vector2 = base + Vector2((lx8 + phoff8 * 8.0) * dirx, 4.0)
+					foot8.x += side2 * 20.0
+					_thick_line(base + Vector2(lx8 * dirx, -6), knee8, 3.0, Color(0.8, 0.36, 0.26))
+					_draw_leg(knee8, foot8, 2.5, Color(0.8, 0.36, 0.26))
+			for sgn9 in [1.0, -1.0]:
+				draw_circle(base + Vector2(sgn9 * 5.0, -20), 2.5, Color(0.15, 0.1, 0.08))
+				_thick_line(base + Vector2(sgn9 * 5.0, -14), base + Vector2(sgn9 * 5.0, -18), 2.0, Color(0.85, 0.38, 0.28))
+		"gull":
+			var gy: float = -58.0 + sin(t * 2.2 + sd) * 7.0
+			var gpos: Vector2 = pos + Vector2(0, gy)
+			var flap2: float = sin(t * 7.0 + sd) * 14.0
+			for sgn10 in [1.0, -1.0]:
+				var wingtip2: Vector2 = gpos + Vector2(sgn10 * 30.0, -4.0 + flap2 * 0.5)
+				var wingmid2: Vector2 = gpos + Vector2(sgn10 * 16.0, -8.0 + flap2)
+				_thick_line(gpos, wingmid2, 6.0, Color(0.95, 0.95, 0.97))
+				_thick_line(wingmid2, wingtip2, 4.0, Color(0.9, 0.9, 0.93))
+			_ellipse(gpos, 12.0, 8.0, Color(0.97, 0.97, 0.99))
+			var gh: Vector2 = gpos + Vector2(10 * dirx, -4)
+			_ellipse(gh, 7.0, 6.0, Color(0.97, 0.97, 0.99))
+			var bk: Vector2 = gh + Vector2(8 * dirx, 1)
+			_poly([gh + Vector2(5 * dirx, -1), bk + Vector2(2 * dirx, 1), gh + Vector2(5 * dirx, 3)], Color(1.0, 0.65, 0.2))
+			draw_circle(gh + Vector2(2 * dirx, -2), 1.8, Color(0.12, 0.12, 0.14))
+			var tail5: Vector2 = gpos + Vector2(-14 * dirx, 2)
+			_thick_line(gpos, tail5, 5.0, Color(0.9, 0.9, 0.93))
+		"fish":
+			var wig4: float = sin(ph * 4.0) * 8.0 * dirx
+			_ellipse(pos + Vector2(0, 8), 20.0, 5.0, Color(0, 0, 0, 0.2))
+			_ellipse(pos, 16.0, 9.0, Color(0.95, 0.55, 0.25))
+			_ellipse(pos + Vector2(-4 * dirx, -2), 10.0, 6.0, Color(1.0, 0.65, 0.35))
+			var tail6: Vector2 = pos + Vector2(-18 * dirx, wig4 * 0.4)
+			_poly([pos + Vector2(-14 * dirx, 0), tail6 + Vector2(-8 * dirx, -8), tail6 + Vector2(-8 * dirx, 8)], Color(1.0, 0.6, 0.3))
+			var fin6: Vector2 = pos + Vector2(-2 * dirx, -8 + wig4 * 0.3)
+			_poly([pos + Vector2(-8 * dirx, -5), fin6, pos + Vector2(4 * dirx, -5)], Color(1.0, 0.7, 0.4))
+			draw_circle(pos + Vector2(9 * dirx, -2), 2.5, Color(0.12, 0.1, 0.1))
+			draw_circle(pos + Vector2(10 * dirx, -3), 0.9, Color(1, 1, 1))
+			var bubx: float = pos.x + 14.0 * dirx + sin(t * 2.0 + sd) * 4.0
+			var buby: float = pos.y - 12.0 - fmod(t * 18.0 + sd * 10.0, 24.0)
+			draw_circle(Vector2(bubx, buby), 2.5, Color(1, 1, 1, 0.5))
+		"wisp":
+			var wy: float = -20.0 + sin(t * 2.8 + sd) * 6.0
+			var wpos: Vector2 = pos + Vector2(0, wy)
+			var wr: float = 13.0 + sin(t * 3.5 + sd) * 2.5
+			draw_circle(wpos, wr + 8.0, Color(0.7, 0.55, 1.0, 0.18))
+			draw_circle(wpos, wr, Color(0.8, 0.68, 1.0, 0.85))
+			draw_circle(wpos + Vector2(-3, -3), 4.5, Color(1, 0.98, 1, 0.9))
+			draw_circle(wpos + Vector2(-4 * dirx, -1), 2.0, Color(0.25, 0.18, 0.45))
+			draw_circle(wpos + Vector2(4 * dirx, -1), 2.0, Color(0.25, 0.18, 0.45))
+			var wtail: Vector2 = wpos + Vector2(-dirx * 8.0, 12 + sin(t * 5.0 + sd) * 4.0)
+			_poly([wpos + Vector2(-6, 8), wtail, wpos + Vector2(6, 8)], Color(0.8, 0.68, 1.0, 0.7))
+		_:
+			pass
