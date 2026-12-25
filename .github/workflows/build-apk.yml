@@ -89,7 +89,7 @@ jobs:
           tail -60 export.log
           awk '/configuration errors/{f=1;next} f&&NF{print; c++} c>=14{exit}' export.log | while IFS= read -r line; do echo "::error::$line"; done || true
           tail -25 export.log | while IFS= read -r line; do echo "::notice::$line"; done || true
-          { awk '/configuration errors/{f=1;next} f&&NF&&++c<=20{print}' export.log; grep -iE 'error|fail|cannot|missing|invalid|not |empty|template|sdk|keystore|path' export.log | head -30; } | cut -c1-160 | paste -sd'~' > /tmp/errblob.txt || true
+          paste -sd'~' export.log | cut -c1-14000 > /tmp/errblob.txt || true
           echo "::error title=EXPORTLOG::$(cat /tmp/errblob.txt 2>/dev/null)"
           exit $code
 
