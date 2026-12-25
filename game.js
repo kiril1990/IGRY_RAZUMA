@@ -555,7 +555,10 @@ function defaultStoneWorld() {
 }
 function spawnCampPoint() {
   const s1 = CELL_POINTS[0] || [240, 5076];
-  return { x: s1[0] - 60, y: s1[1] - 160 };
+  return {
+    x: Math.max(120, Math.min(WORLD_W - 120, s1[0] - 330)),
+    y: Math.max(120, Math.min(WORLD_H - 120, s1[1] - 520))
+  };
 }
 function spawnPointFor(i) {
   const c = spawnCampPoint();
@@ -580,7 +583,7 @@ function spawnPointFor(i) {
 
 /* Глобальное состояние мира */
 let worldProps = [], worldCreatures = [];
-let camFocus = { x: 240, y: 4956 }, camGoal = { x: 240, y: 4956 }, camMode = "goto";
+let camFocus = spawnCampPoint(), camGoal = { x: camFocus.x, y: camFocus.y }, camMode = "goto";
 let camZoom = 1, zoomTarget = 1;
 let tapTarget = null;
 let joyVec = { x: 0, y: 0, active: false };
@@ -597,6 +600,21 @@ function genProps(stones) {
   const camp = spawnCampPoint();
   const nearStone = (x, y, d) => stones.some(s => Math.hypot(s[0] - x, s[1] - y) < d);
   const nearProp = (x, y, d) => props.some(pr => Math.hypot(pr.x - x, pr.y - y) < d);
+  const pathPts = [[camp.x, camp.y], ...stones];
+  const distToPath = (x, y) => {
+    let best = 1e12;
+    for (let i = 0; i < pathPts.length - 1; i++) {
+      const a = pathPts[i], b = pathPts[i + 1];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const L2 = dx * dx + dy * dy;
+      let tt = L2 ? ((x - a[0]) * dx + (y - a[1]) * dy) / L2 : 0;
+      tt = Math.max(0, Math.min(1, tt));
+      const px = a[0] + dx * tt - x, py = a[1] + dy * tt - y;
+      const d = px * px + py * py;
+      if (d < best) best = d;
+    }
+    return Math.sqrt(best);
+  };
   function add(type, x, y, scaleMul) {
     props.push({
       type, x, y, zone: zoneIndexAtY(y),
@@ -615,10 +633,10 @@ function genProps(stones) {
   const zoneCounts = [24, 30, 28, 26, 24];
   for (let zi = 0; zi < 5; zi++) {
     for (let n = 0; n < zoneCounts[zi]; n++) {
-      for (let attempt = 0; attempt < 40; attempt++) {
+      for (let attempt = 0; attempt < 60; attempt++) {
         const x = 70 + rng() * (WORLD_W - 140);
         const y = ZONE_TOP(zi) + 70 + rng() * (ZONE_H - 140);
-        if (nearStone(x, y, 112) || nearProp(x, y, 66)) continue;
+        if (nearStone(x, y, 158) || nearProp(x, y, 68) || distToPath(x, y) < 85) continue;
         if (Math.hypot(x - camp.x, y - camp.y) < 190) continue;
         let type;
         if (zi === 3) {
@@ -637,16 +655,28 @@ function genProps(stones) {
   }
   // Рукотворные места: лагерь старта, хижины, портал финиша, жаровни у пещерных камней
   add("campfire", camp.x, camp.y, 1.25);
-  add("tent", Math.max(80, camp.x - 150), camp.y + 122, 1.1);
-  add("tent", Math.min(WORLD_W - 80, camp.x + 156), camp.y + 132, 1.1);
-  add("brazier", Math.max(60, camp.x - 88), camp.y - 66, 1);
-  add("brazier", Math.min(WORLD_W - 60, camp.x + 96), camp.y - 58, 1);
-  add("cabin", 620, ZONE_TOP(1) + 540, 1.35);
-  add("hut", 1820, shoreYAt(1820) + 140, 1.3);
+  add("tent", Math.max(80, camp.x - 50), camp.y + 122, 1.1);
+  add("tent", Math.min(WORLD_W - 80, camp.x + 230), camp.y, 1.1);
+  add("brazier", Math.max(60, camp.x - 55), camp.y, 1);
+  add("brazier", Math.min(WORLD_W - 60, camp.x + 55), camp.y, 1);
+  add("cabin", 430, ZONE_TOP(1) + 625, 1.35);
+  add("hut", 2254, shoreYAt(2254) + 304, 1.3);
   add("portal", Math.min(WORLD_W - 120, stones[149][0] + 240), Math.max(190, stones[149][1] - 175), 1.3);
   for (let posNum = 66; posNum <= 88; posNum += 8) {
     const s = stones[posNum - 1];
-    add("brazier", s[0] + 118, s[1] + 52, 1);
+    let placed = false;
+    for (let ang = 0; ang < Math.PI * 2 && !placed; ang += .18) {
+      for (const rad of [132, 150, 172]) {
+        const bx = s[0] + Math.cos(ang + posNum) * rad;
+        const by = s[1] + Math.sin(ang + posNum) * rad;
+        if (bx < 60 || bx > WORLD_W - 60 || by < 60 || by > WORLD_H - 60) continue;
+        if (distToPath(bx, by) < 82) continue;
+        if (nearStone(bx, by, 118) || nearProp(bx, by, 60)) continue;
+        add("brazier", bx, by, 1);
+        placed = true;
+        break;
+      }
+    }
   }
   return props;
 }
@@ -669,7 +699,7 @@ function genCreatures(stones) {
           let y = ZONE_TOP(zi) + 90 + rng() * (ZONE_H - 180);
           if (type === "fish") y = ZONE_TOP(3) + 90 + rng() * 430;
           if (type === "gull") y = Math.max(ZONE_TOP(3) + 60, Math.min(ZONE_TOP(3) + ZONE_H - 60, shoreYAt(x) - 30 + rng() * 170));
-          if (nearStone(x, y, 72)) continue;
+          if (nearStone(x, y, 115)) continue;
           out.push({
             type, x, y, homeX: x, homeY: y, tx: x, ty: y,
             state: "idle", timer: rng() * 2.5, phase: rng() * 20,
@@ -877,7 +907,7 @@ function heroSpeed(p) {
     else if (p.charId === "fairy") s *= 1.0;
     else {
       const depth = shoreYAt(p.wx) - p.wy;
-      s *= Math.max(.45, .88 - depth / 900 * .42);
+      s *= Math.max(.62, .92 - depth / 900 * .3);
     }
   } else if (p.charId === "mermaid") {
     s *= 1.0; // на суше ползёт — в море её стихия
@@ -960,53 +990,69 @@ const CREATURE_CFG = {
   spider:   { speed: 76, flee: 170 },
   crab:     { speed: 62, flee: 150 },
   gull:     { speed: 42, flee: 130 },
-  fish:     { speed: 0, flee: 0 },
+  fish:     { speed: 48, flee: 0 },
   wisp:     { speed: 82, flee: 120 }
 };
 function updateCreatures(dt) {
+  const flyers = { bat: 1, gull: 1, wisp: 1, fish: 1 };
   for (const c of worldCreatures) {
     const cfg = CREATURE_CFG[c.type] || { speed: 50, flee: 130 };
     c.timer -= dt;
     c.moving = false;
-    if (c.type === "fish") continue;
-
-    // Ближайший игрок — убегать, если подошёл близко
     let nearP = null, nd = 1e9;
     for (const p of players) {
       if (p.wx === undefined) continue;
       const d = Math.hypot(p.wx - c.x, p.wy - c.y);
       if (d < nd) { nd = d; nearP = p; }
     }
+    const pickTarget = () => {
+      for (let tries = 0; tries < 8; tries++) {
+        const ang = Math.random() * Math.PI * 2, rad = 90 + Math.random() * 230;
+        let tx = Math.max(56, Math.min(WORLD_W - 56, c.homeX + Math.cos(ang) * rad));
+        let ty = Math.max(56, Math.min(WORLD_H - 56, c.homeY + Math.sin(ang) * rad));
+        if (c.type === "fish") {
+          ty = Math.max(ZONE_TOP(3) + 90, Math.min(shoreYAt(tx) - 75, ty));
+        }
+        if (c.type === "gull") ty = Math.max(ZONE_TOP(3) + 60, Math.min(ZONE_TOP(3) + ZONE_H - 60, ty));
+        if (Math.hypot(tx - c.x, ty - c.y) >= 70) { c.tx = tx; c.ty = ty; return; }
+      }
+      c.tx = c.homeX; c.ty = c.homeY;
+    };
     let tx = null, ty = null, spd = 0;
-    if (nearP && nd < 125 && cfg.flee > 0 && c.type !== "wisp") {
-      tx = c.x + (c.x - nearP.wx); ty = c.y + (c.y - nearP.wy);
+    if (nearP && nd < 125 && cfg.flee > 0 && c.type !== "fish") {
+      tx = c.x + (c.x - nearP.wx) * 2.2; ty = c.y + (c.y - nearP.wy) * 2.2;
       spd = cfg.flee;
       c.state = "walk";
     } else if (c.state === "walk") {
       tx = c.tx; ty = c.ty; spd = cfg.speed;
-      if (Math.hypot(c.tx - c.x, c.ty - c.y) < 12 || c.timer <= 0) {
-        c.state = "idle"; c.timer = 1 + Math.random() * 3;
+      if (Math.hypot(c.tx - c.x, c.ty - c.y) < 14 || c.timer <= 0) {
+        if (Math.random() < .68) { // чаще сразу новая цель, иногда короткая пауза
+          pickTarget(); c.state = "walk"; tx = c.tx; ty = c.ty; c.timer = 16;
+        } else { c.state = "idle"; c.timer = .7 + Math.random() * 1.6; }
       }
-    } else {
-      if (c.timer <= 0) {
-        const ang = Math.random() * Math.PI * 2, rad = 60 + Math.random() * 210;
-        c.tx = Math.max(60, Math.min(WORLD_W - 60, c.homeX + Math.cos(ang) * rad));
-        c.ty = Math.max(60, Math.min(WORLD_H - 60, c.homeY + Math.sin(ang) * rad));
-        if (c.type === "fish") c.ty = Math.min(c.ty, shoreYAt(c.tx) - 70);
-        if (c.type === "gull") c.ty = Math.max(ZONE_TOP(3) + 60, Math.min(ZONE_TOP(3) + ZONE_H - 60, c.ty));
-        c.state = "walk"; c.timer = 14;
-      }
+    } else if (c.timer <= 0) {
+      pickTarget();
+      c.state = "walk"; c.timer = 16;
     }
     if (tx !== null && spd > 0) {
       const dx = tx - c.x, dy = ty - c.y, d = Math.hypot(dx, dy);
-      if (d > 2) {
-        const vx = dx / d * spd * dt, vy = dy / d * spd * dt;
-        c.x = Math.max(34, Math.min(WORLD_W - 34, c.x + vx));
-        c.y = Math.max(34, Math.min(WORLD_H - 34, c.y + vy));
+      if (d > 3) {
+        const mx = dx / d * spd * dt, my = dy / d * spd * dt;
+        let nx = Math.max(34, Math.min(WORLD_W - 34, c.x + mx));
+        let ny = Math.max(34, Math.min(WORLD_H - 34, c.y + my));
+        if (!flyers[c.type]) {
+          if (collidesAt(nx, c.y, 9)) nx = c.x;
+          if (collidesAt(nx, ny, 9)) ny = c.y;
+        }
+        const movedDist = Math.hypot(nx - c.x, ny - c.y);
+        c.x = nx; c.y = ny;
+        if (c.type === "fish") {
+          c.y = Math.max(ZONE_TOP(3) + 60, Math.min(shoreYAt(c.x) - 55, c.y));
+        }
         c.dirX = dx / d; c.dirY = dy / d;
         if (Math.abs(c.dirX) > .1) c.face = c.dirX < 0 ? -1 : 1;
-        c.moving = true;
-        c.phase += Math.hypot(vx, vy) * 0.09;
+        if (movedDist > .05) { c.moving = true; c.phase += movedDist * .09; }
+        else if (!flyers[c.type]) { pickTarget(); c.state = "walk"; c.timer = 16; } // упёрся — новая цель
       }
     }
   }
@@ -2280,6 +2326,1218 @@ function bandAlong(ctx, x1, y1, x2, y2, t, w, h, color) {
   ctx.restore();
 }
 
+/* ---- Табличка с именем и указатели (вынесено из drawHero) ---- */
+function drawHeroPlate(ctx, p, t, isCurrent) {
+  ctx.font = "700 15px system-ui, sans-serif";
+  const tw = ctx.measureText(p.name).width + 20;
+  const plateY = p.wy - 124;
+  ctx.fillStyle = p.color;
+  rrPath(ctx, p.wx - tw / 2, plateY - 11, tw, 22, 11);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,.4)"; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(p.name, p.wx, plateY + 1);
+  if (isCurrent) {
+    const ay = plateY - 24 + Math.sin(t * 4.2) * 4;
+    ctx.fillStyle = "#f5c86e";
+    ctx.strokeStyle = "rgba(90,50,0,.85)"; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(p.wx - 10, ay); ctx.lineTo(p.wx + 10, ay); ctx.lineTo(p.wx, ay + 13);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  if (pendingQuest && pendingQuest.player === p) {
+    const tp = worldPointForPos(pendingQuest.pos);
+    const ang = Math.atan2(tp.y - p.wy, tp.x - p.wx);
+    ctx.save();
+    ctx.translate(p.wx, isCurrent ? plateY - 56 : plateY - 30);
+    ctx.rotate(ang);
+    ctx.fillStyle = "#ffd93c";
+    ctx.strokeStyle = "rgba(90,50,0,.8)"; ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(13, 0); ctx.lineTo(-7, -8); ctx.lineTo(-3, 0); ctx.lineTo(-7, 8);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/* ---- Боковой вид героя (ходьба влево/вправо): профиль, лицом по +X ---- */
+function drawHeroSide(ctx, p, t, cid, SKIN, seed, phase, mv, blink) {
+  const S = 1.12;
+  const fairy = cid === "fairy";
+  const mermaid = cid === "mermaid";
+  const breathe = Math.sin(t * 2 + seed * 7) * 1.2;
+  const hopT = mermaid ? Math.abs(Math.sin(phase)) * mv : 0;
+  let bobY;
+  if (fairy) bobY = -(21 + Math.sin(t * 3 + seed) * 4) - Math.abs(Math.sin(phase)) * 2 * mv;
+  else if (mermaid) bobY = -hopT * 13;
+  else bobY = -Math.abs(Math.sin(phase)) * 5 * mv;
+  ctx.save();
+  ctx.scale((p._face || 1) * S, S);
+  ctx.translate(0, bobY);
+  ctx.rotate(Math.sin(phase) * 0.03 * mv + (mermaid ? 0.05 * mv : fairy ? 0.08 * mv : 0.02 * mv));
+  const hipY = -46, shX = 4, shY = -67 + breathe * .4;
+  const hairL = cid === "elf" ? "#ecd08a" : fairy ? "#f7bcd8" : "#e85a33";
+  const hairM = cid === "elf" ? "#dbb968" : fairy ? "#eda6c8" : "#c73e22";
+  const hairD = cid === "elf" ? "#b28c3e" : fairy ? "#d17fa9" : "#8f2716";
+  const swayB = Math.sin(phase) * 3 * mv + Math.sin(t * 2.4 + seed) * 2;
+
+  /* -- Задний слой: крылья феи, плащ эльфа, волосы, хвост русалки -- */
+  if (fairy) {
+    const flap = Math.sin(t * 24 + seed) * .5;
+    ctx.save(); ctx.translate(-2, -64); ctx.rotate(-.95 - flap * .18);
+    ctx.fillStyle = radGrad(ctx, -14, 0, 30, [[0, "rgba(230,215,250,.85)"], [.6, "rgba(245,185,225,.5)"], [1, "rgba(200,160,240,.25)"]]);
+    ctx.strokeStyle = "rgba(245,205,235,.85)"; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-16, -14, -36, -12, -43, 0);
+    ctx.bezierCurveTo(-34, 7, -20, 8, -10, 5);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(-38, -1);
+    ctx.moveTo(0, 0); ctx.lineTo(-27, -8);
+    ctx.moveTo(0, 0); ctx.lineTo(-24, 4);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    [[-15, -5], [-25, -1], [-11, 2]].forEach(([sx, sy]) => { ctx.beginPath(); ctx.arc(sx, sy, 1.3, 0, Math.PI * 2); ctx.fill(); });
+    ctx.restore();
+    ctx.save(); ctx.translate(-2, -54); ctx.rotate(-1.35 - flap * .22);
+    ctx.fillStyle = radGrad(ctx, -10, 0, 22, [[0, "rgba(222,202,250,.8)"], [1, "rgba(190,150,235,.25)"]]);
+    ctx.strokeStyle = "rgba(240,200,230,.7)"; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-12, -9, -25, -6, -29, 3);
+    ctx.bezierCurveTo(-20, 8, -9, 7, 0, 4);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  if (cid === "elf") {
+    const swayC = Math.sin(phase * .5) * 4 * mv + Math.sin(t * 2 + seed) * 2;
+    ctx.fillStyle = linGrad(ctx, 0, -72, -30, -6, [[0, "#1d6a63"], [1, "#0c3633"]]);
+    ctx.strokeStyle = "rgba(210,180,100,.55)"; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(2, -70);
+    ctx.quadraticCurveTo(-20 + swayC * .5, -40, -31 + swayC, -10);
+    ctx.lineTo(-24 + swayC, -17); ctx.lineTo(-17 + swayC, -8); ctx.lineTo(-10 + swayC, -16);
+    ctx.lineTo(-4, -9); ctx.lineTo(-1, -18);
+    ctx.quadraticCurveTo(3, -44, 4, -70);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "rgba(216,178,92,.6)"; ctx.lineWidth = 1.5; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(-15 + swayC * .7, -22, 4.6, 0, Math.PI * 1.6); ctx.stroke();
+  }
+  if (cid === "elf" || fairy || mermaid) {
+    const botY = mermaid ? -40 : fairy ? -52 : -34;
+    const W = mermaid ? 13 : 11;
+    ctx.fillStyle = linGrad(ctx, 2, -94, -W - 4, botY, [[0, hairL], [.55, hairM], [1, hairD]]);
+    ctx.beginPath();
+    ctx.moveTo(4, -94);
+    ctx.bezierCurveTo(-W - 3, -90, -W - 6 - swayB * .4, botY + 14, -W - 2 - swayB, botY);
+    ctx.quadraticCurveTo(-W * .2, botY - 6, 2 + swayB * .5, botY + 4);
+    ctx.quadraticCurveTo(6, -70, 5, -86);
+    ctx.quadraticCurveTo(4.6, -92, 4, -94);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = mermaid ? "rgba(255,150,100,.55)" : "rgba(255,244,200,.5)";
+    ctx.lineWidth = 1.8; ctx.lineCap = "round";
+    for (let k = 0; k < 4; k++) {
+      const fr = k / 3;
+      ctx.beginPath();
+      ctx.moveTo(2 - fr * 5, -88 + fr * 4);
+      ctx.quadraticCurveTo(-W - 2 - swayB * .5, -66 + fr * 6, -W + 1 - swayB + fr * 3, botY + 5 + fr * 4);
+      ctx.stroke();
+    }
+    if (mermaid) {
+      ctx.strokeStyle = "rgba(160,50,30,.8)"; ctx.lineWidth = 2.2;
+      [[-W - 1, botY + 3], [-W + 5, botY - 2]].forEach(([cx, cy]) => {
+        ctx.beginPath(); ctx.arc(cx - swayB * .6, cy, 3.4, 0, Math.PI * 1.7); ctx.stroke();
+      });
+    }
+  }
+  if (mermaid) {
+    const endX = -37 + hopT * 8, endY = -2 - hopT * 12;
+    const cpx = -19, cpy = -33 - hopT * 3;
+    const qPt = tt => {
+      const a = (1 - tt) * (1 - tt), b = 2 * (1 - tt) * tt, c = tt * tt;
+      return {
+        x: a * 0 + b * cpx + c * endX, y: a * -46 + b * cpy + c * endY,
+        dx: 2 * (1 - tt) * (cpx) + 2 * tt * (endX - cpx),
+        dy: 2 * (1 - tt) * (cpy + 46) + 2 * tt * (endY - cpy)
+      };
+    };
+    const tailPath = () => {
+      ctx.beginPath();
+      for (let i = 0; i <= 10; i++) {
+        const tt = i / 10, pt = qPt(tt), dl = Math.hypot(pt.dx, pt.dy) || 1;
+        const nx = -pt.dy / dl, ny = pt.dx / dl, hw = 12.5 * (1 - tt * .5);
+        if (i === 0) ctx.moveTo(pt.x + nx * hw, pt.y + ny * hw); else ctx.lineTo(pt.x + nx * hw, pt.y + ny * hw);
+      }
+      for (let i = 10; i >= 0; i--) {
+        const tt = i / 10, pt = qPt(tt), dl = Math.hypot(pt.dx, pt.dy) || 1;
+        const nx = -pt.dy / dl, ny = pt.dx / dl, hw = 12.5 * (1 - tt * .5);
+        ctx.lineTo(pt.x - nx * hw, pt.y - ny * hw);
+      }
+      ctx.closePath();
+    };
+    ctx.fillStyle = linGrad(ctx, 0, -46, endX, endY, [[0, "#3fc0ae"], [.55, "#1c8a96"], [1, "#11607e"]]);
+    tailPath(); ctx.fill();
+    ctx.save(); tailPath(); ctx.clip();
+    for (let row = 0; row < 8; row++) {
+      const yy = -48 + row * 6.5;
+      for (let col = -1; col < 4; col++) {
+        const xx = -34 + col * 10 + (row % 2 ? 5 : 0);
+        ctx.strokeStyle = "rgba(8,58,72,.4)"; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(xx, yy, 4.6, Math.PI * .1, Math.PI * .9); ctx.stroke();
+        ctx.strokeStyle = "rgba(170,255,240,.22)";
+        ctx.beginPath(); ctx.arc(xx, yy - 1.4, 4.6, Math.PI * .2, Math.PI * .65); ctx.stroke();
+      }
+    }
+    ctx.restore();
+    const fpt = qPt(.5), fdl = Math.hypot(fpt.dx, fpt.dy) || 1;
+    ctx.fillStyle = "rgba(165,140,240,.5)"; ctx.strokeStyle = "rgba(210,190,255,.65)"; ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(fpt.x, fpt.y);
+    ctx.quadraticCurveTo(fpt.x - fpt.dy / fdl * 15, fpt.y + fpt.dx / fdl * 15, fpt.x - fpt.dy / fdl * 17 - fpt.dx / fdl * 5, fpt.y + fpt.dx / fdl * 17 - fpt.dy / fdl * 5);
+    ctx.quadraticCurveTo(fpt.x - fpt.dy / fdl * 9, fpt.y + fpt.dx / fdl * 9, fpt.x, fpt.y);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "rgba(224,178,92,.9)"; ctx.lineWidth = 1.8; ctx.setLineDash([4, 3.4]);
+    ctx.beginPath();
+    for (let i = 0; i <= 10; i++) {
+      const pt = qPt(i / 10), dl = Math.hypot(pt.dx, pt.dy) || 1;
+      const px = pt.x - pt.dy / dl * 10, py = pt.y + pt.dx / dl * 10;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+    const ept = qPt(1);
+    ctx.save(); ctx.translate(endX, endY);
+    ctx.rotate(Math.atan2(ept.dy, ept.dx) + Math.PI / 2 + .4 + hopT * .3);
+    ctx.fillStyle = linGrad(ctx, 0, 0, 0, 30, [[0, "#2fa8a0"], [.6, "#7a6cc8"], [1, "rgba(150,130,230,.8)"]]);
+    ctx.strokeStyle = "rgba(205,225,255,.65)"; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-16, 4, -25, 12, -24, 21);
+    ctx.quadraticCurveTo(-17, 18, -13, 24);
+    ctx.quadraticCurveTo(-7, 19, -4, 27);
+    ctx.quadraticCurveTo(0, 21, 4, 27);
+    ctx.quadraticCurveTo(8, 19, 13, 24);
+    ctx.bezierCurveTo(25, 12, 16, 4, 0, 0);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  /* -- Ноги в профиль -- */
+  const drawLegSide = (ph, far) => {
+    if (mermaid) return;
+    const dark = far ? .72 : 1;
+    let kx, ky, fx, fy;
+    if (fairy) {
+      const sw = Math.sin(ph) * 2.4 * mv + Math.sin(t * 2.2 + seed + ph) * 1.6;
+      kx = (far ? -3 : 3) + sw; ky = -23;
+      fx = (far ? -2 : 5) + sw * 1.7; fy = -3 - Math.abs(Math.sin(ph)) * 2 * mv;
+    } else {
+      const sw = Math.sin(ph), lift = Math.max(0, -Math.cos(ph));
+      fx = sw * 15 * mv; fy = -2 - lift * 11 * mv;
+      kx = fx * .45 + 7 + lift * 3; ky = -24 - lift * 4;
+    }
+    ctx.globalAlpha = dark;
+    if (cid === "ork") {
+      limb(ctx, 0, hipY, kx, ky, 11, SKIN.shade);
+      limb(ctx, kx, ky, fx, fy, 8.6, SKIN.mid);
+      ctx.fillStyle = "#5a4632";
+      bandAlong(ctx, kx, ky, fx, fy, .3, 11, 4.6, "#6d5741");
+      bandAlong(ctx, kx, ky, fx, fy, .45, 10.4, 3.8, "#5d4832");
+      ctx.fillStyle = linGrad(ctx, fx - 6, fy - 2, fx + 9, fy + 3, [[0, SKIN.light], [1, SKIN.shade]]);
+      ctx.beginPath(); ctx.ellipse(fx + 3, fy + 1, 7.6, 3.9, .08, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = SKIN.mid;
+      [.9, 2.6, 4.3].forEach((off, i) => { ctx.beginPath(); ctx.arc(fx + 8.5 + off, fy + 1.6 - i * .5, 1.7 - i * .2, 0, Math.PI * 2); ctx.fill(); });
+      ctx.strokeStyle = "#3d2716"; ctx.lineWidth = 1.7; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(fx - 4, fy - 2.6); ctx.lineTo(fx + 7, fy - 2.2); ctx.stroke();
+      ctx.strokeStyle = "#3d2716"; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(fx - 1, fy - 5); ctx.lineTo(fx + 4.4, fy - 7.6); ctx.stroke();
+    } else if (cid === "elf") {
+      limb(ctx, 0, hipY, kx, ky, 9.6, "#2c2833");
+      limb(ctx, kx, ky, fx, fy - 6, 8.4, "#332e3a");
+      limb(ctx, fx - (kx) * .12, (ky + fy) / 2 + 2, fx, fy - 4, 8.8, "#5a3d24");
+      ctx.strokeStyle = "#8a5f36"; ctx.lineWidth = 1.5; ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(kx - 3, ky + 6); ctx.lineTo(fx - 2, fy - 8);
+      ctx.moveTo(kx + 3, ky + 6); ctx.lineTo(fx + 3, fy - 8);
+      ctx.stroke();
+      ctx.fillStyle = "#d9a93c";
+      ctx.beginPath(); ctx.arc(fx + 3, fy - 6, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = linGrad(ctx, fx - 5, fy - 2, fx + 10, fy + 3, [[0, "#6b4423"], [1, "#3f2812"]]);
+      ctx.beginPath(); ctx.ellipse(fx + 2.5, fy + 1.2, 8.4, 4.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#2e1c0c";
+      ctx.beginPath(); ctx.ellipse(fx + 2.5, fy + 3.4, 8, 2, 0, 0, Math.PI * 2); ctx.fill();
+    } else { // фея
+      limb(ctx, 0, hipY, kx, ky, 7, SKIN.mid);
+      limb(ctx, kx, ky, fx, fy - 2, 5.8, SKIN.light);
+      ctx.strokeStyle = "#d9a93c"; ctx.lineWidth = 1.4; ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(fx - 5, fy - 10); ctx.lineTo(fx + 5, fy - 5);
+      ctx.moveTo(fx + 5, fy - 10); ctx.lineTo(fx - 5, fy - 5);
+      ctx.stroke();
+      ctx.fillStyle = "#e87aae";
+      ctx.beginPath(); ctx.ellipse(fx + 2, fy, 7, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#f6a8c8";
+      ctx.beginPath(); ctx.ellipse(fx + 2, fy - 1.2, 5.6, 2.4, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#c45a8a"; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(fx - 3, fy + 2); ctx.lineTo(fx - 4, fy + 8); ctx.stroke();
+      ctx.fillStyle = "#ff8fb3";
+      for (let k = 0; k < 5; k++) {
+        const a = k / 5 * Math.PI * 2;
+        ctx.beginPath(); ctx.arc(fx - 2 + Math.cos(a) * 2.6, fy - 7 + Math.sin(a) * 2.6, 1.8, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = "#ffd35c";
+      ctx.beginPath(); ctx.arc(fx - 2, fy - 7, 1.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  };
+  drawLegSide(phase + Math.PI, true);
+
+  /* -- Дальняя рука (темнее, за торсом) -- */
+  const drawArmSide = (ph, far) => {
+    const sw = Math.sin(ph);
+    const hx = shX - 2 + sw * 12 * mv + (far ? -3 : 2);
+    const hy = -40 + breathe * .5 - Math.abs(Math.cos(ph)) * 3 * mv;
+    const ex = (shX + hx) / 2 - 4, ey = (shY + hy) / 2 + 6;
+    ctx.globalAlpha = far ? .72 : 1;
+    let upCol, foCol, uw = 8, fw = 7;
+    if (cid === "ork") { upCol = SKIN.shade; foCol = "#5a3d24"; uw = 11; fw = 10.4; }
+    else if (cid === "elf") { upCol = "#175751"; foCol = "#4e3520"; uw = 8; fw = 8.2; }
+    else { upCol = SKIN.mid; foCol = SKIN.mid; uw = 6.4; fw = 5.6; }
+    if (far && (cid === "elf")) upCol = "#12423d";
+    limb(ctx, shX, shY, ex, ey, uw, upCol);
+    limb(ctx, ex, ey, hx, hy, fw, foCol);
+    ctx.fillStyle = "rgba(255,255,255,.16)";
+    ctx.beginPath(); ctx.ellipse(ex - 2, ey - 1, 3.2, fw * .4, .4, 0, Math.PI * 2); ctx.fill();
+    if (cid === "ork" && !far) {
+      bandAlong(ctx, hx, hy, ex, ey, .3, fw + 2.4, 6, "#4e3822");
+      ctx.fillStyle = "#9aa0a8";
+      ctx.beginPath(); ctx.arc(hx + 2, hy - 3, 1.4, 0, Math.PI * 2); ctx.fill();
+    }
+    if (cid === "elf" && !far) {
+      bandAlong(ctx, hx, hy, ex, ey, .32, fw + 2, 5, "#3d2716");
+      ctx.strokeStyle = "#d9a93c"; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(hx + 1, hy - 4); ctx.lineTo(ex + 2, ey + 2); ctx.stroke();
+    }
+    if (mermaid && !far) {
+      bandAlong(ctx, hx, hy, ex, ey, .3, fw + 1.6, 3.4, "#d9a93c");
+      bandAlong(ctx, hx, hy, ex, ey, .45, fw + 1.4, 2.8, "#c2932f");
+      ctx.strokeStyle = "rgba(224,178,92,.85)"; ctx.lineWidth = 1.4; ctx.setLineDash([2.6, 2.2]);
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo(hx + 5, hy + 7, hx + 2, hy + 12); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = "#8a5fd0";
+      ctx.beginPath(); ctx.arc(hx + 2, hy + 13, 2.2, 0, Math.PI * 2); ctx.fill();
+    }
+    drawHand(ctx, hx, hy, far ? 3.6 : 4.4, far ? SKIN.shade : SKIN.mid, SKIN.line);
+    ctx.globalAlpha = 1;
+    return { hx, hy, ex, ey };
+  };
+  const farArm = drawArmSide(phase, true);
+
+  /* -- Торс в профиль -- */
+  if (cid === "ork") {
+    ctx.fillStyle = linGrad(ctx, -6, -72, 11, -44, [[0, "#84b34c"], [.6, "#6da344"], [1, "#557a2e"]]);
+    ctx.beginPath();
+    ctx.moveTo(-7, -68);
+    ctx.quadraticCurveTo(-9, -56, -5, -46);
+    ctx.lineTo(7, -44);
+    ctx.quadraticCurveTo(13, -52, 11, -61);
+    ctx.quadraticCurveTo(10, -69, 3, -71);
+    ctx.quadraticCurveTo(-4, -72, -7, -68);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(30,50,15,.5)"; ctx.lineWidth = 1.8; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(6, -58, 6.4, Math.PI * .1, Math.PI * .85); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(2, -55); ctx.lineTo(7, -47); ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,.14)";
+    ctx.beginPath(); ctx.ellipse(6, -64, 4.6, 3, .3, 0, Math.PI * 2); ctx.fill();
+    // Кисточки меха на спине
+    ctx.fillStyle = "#6d5741";
+    for (let k = 0; k < 4; k++) {
+      const ty = -62 + k * 6;
+      ctx.beginPath(); ctx.moveTo(-7, ty); ctx.lineTo(-12, ty + 3); ctx.lineTo(-7, ty + 5.4); ctx.closePath(); ctx.fill();
+    }
+    // Ремень по диагонали
+    ctx.strokeStyle = "#4a2f1d"; ctx.lineWidth = 6; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-5, -69); ctx.lineTo(9, -47); ctx.stroke();
+    ctx.strokeStyle = "rgba(150,105,60,.8)"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(-5, -70.6); ctx.lineTo(9, -48.6); ctx.stroke();
+    ctx.save(); ctx.translate(2, -58); ctx.rotate(.98);
+    ctx.fillStyle = "#9aa0a8"; ctx.fillRect(-4, -3.2, 8, 6.4);
+    ctx.fillStyle = "#3d2716"; ctx.fillRect(-2.2, -1.7, 4.4, 3.4);
+    ctx.restore();
+    // Ожерелье с клыком
+    ctx.strokeStyle = "#3d2716"; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(3, -72, 9.6, Math.PI * .25, Math.PI * .8); ctx.stroke();
+    for (let k = 0; k < 5; k++) {
+      const a = Math.PI * (.32 + k * .12);
+      ctx.fillStyle = k % 2 ? "#e8dcc0" : "#8a6a44";
+      ctx.beginPath(); ctx.arc(3 + Math.cos(a) * 9.6, -72 + Math.sin(a) * 9.6, 1.7, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = linGrad(ctx, 7, -62, 9, -50, [[0, "#f2e7cc"], [1, "#c9b183"]]);
+    ctx.beginPath();
+    ctx.moveTo(5.4, -62); ctx.quadraticCurveTo(8, -58, 9.6, -62);
+    ctx.quadraticCurveTo(9, -52, 7.6, -48);
+    ctx.quadraticCurveTo(6, -53, 5.4, -62);
+    ctx.closePath(); ctx.fill();
+    // Наплечник с мехом (ближний)
+    ctx.fillStyle = linGrad(ctx, -4, -74, 12, -58, [[0, "#7a5c3e"], [1, "#4e3822"]]);
+    ctx.beginPath(); ctx.ellipse(3, -68, 12, 7.2, .16, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(3, -63, 11, 5, .16, 0, Math.PI); ctx.fill();
+    ctx.fillStyle = "#8d939c";
+    [[-6, -71], [0, -72.6], [6, -71]].forEach(([ox, oy]) => { ctx.beginPath(); ctx.arc(3 + ox, oy, 1.4, 0, Math.PI * 2); ctx.fill(); });
+    ctx.fillStyle = "#6d5741";
+    for (let k = 0; k < 5; k++) {
+      const tx = -7 + k * 3.6;
+      ctx.beginPath(); ctx.moveTo(tx, -61); ctx.lineTo(tx + 2, -55); ctx.lineTo(tx + 4.4, -61.6); ctx.closePath(); ctx.fill();
+    }
+    // Пояс, юбка, череп
+    ctx.fillStyle = "#3d2716";
+    ctx.beginPath(); ctx.moveTo(-7, -47); ctx.lineTo(9, -47); ctx.lineTo(10, -37.6); ctx.lineTo(-6, -37.6); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(220,180,120,.75)"; ctx.lineWidth = 1.3; ctx.setLineDash([3.2, 2.6]);
+    ctx.beginPath(); ctx.moveTo(-6, -39.6); ctx.lineTo(9.4, -39.6); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#5a1f1f";
+    ctx.beginPath(); ctx.moveTo(-6, -38); ctx.lineTo(-8, -26); ctx.lineTo(-4, -29); ctx.lineTo(-1, -24); ctx.lineTo(2, -30); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#6d5741";
+    ctx.beginPath(); ctx.moveTo(4, -38); ctx.lineTo(3, -27); ctx.lineTo(6.4, -29.4); ctx.lineTo(9, -25); ctx.lineTo(10, -38); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = linGrad(ctx, 6, -49, 10, -37, [[0, "#e2d6ba"], [1, "#ac9c7c"]]);
+    rrPath(ctx, 4.4, -48.6, 10.4, 11, 4); ctx.fill();
+    ctx.fillStyle = "#241a10";
+    ctx.beginPath(); ctx.arc(8, -43.4, 1.7, 0, Math.PI * 2); ctx.arc(11.2, -43.4, 1.7, 0, Math.PI * 2); ctx.fill();
+  } else if (cid === "elf") {
+    ctx.fillStyle = linGrad(ctx, -5, -72, 11, -30, [[0, "#1e7268"], [.65, "#155049"], [1, "#0e3a37"]]);
+    ctx.beginPath();
+    ctx.moveTo(-6, -68);
+    ctx.quadraticCurveTo(-8, -56, -5, -44);
+    ctx.quadraticCurveTo(-11 + swayB * .3, -32, -13 + swayB * .5, -19);
+    ctx.lineTo(-8 + swayB * .3, -24); ctx.lineTo(-4, -17); ctx.lineTo(-1, -25);
+    ctx.lineTo(4, -19); ctx.lineTo(7, -27);
+    ctx.quadraticCurveTo(10, -34, 9, -46);
+    ctx.quadraticCurveTo(12, -58, 9, -67);
+    ctx.quadraticCurveTo(4, -72, -2, -71);
+    ctx.quadraticCurveTo(-5, -70.6, -6, -68);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(216,178,92,.85)"; ctx.lineWidth = 2; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(7, -67);
+    ctx.quadraticCurveTo(11, -58, 8.4, -50);
+    ctx.quadraticCurveTo(6, -44, 8.6, -38);
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(9.4, -56, 3, Math.PI * .3, Math.PI * 1.8); ctx.stroke();
+    ctx.beginPath(); ctx.arc(7.6, -44, 2.4, Math.PI * 1.1, Math.PI * 2.7); ctx.stroke();
+    ctx.strokeStyle = "rgba(216,178,92,.5)"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(-3, -52, 5, Math.PI * .2, Math.PI * 1.5); ctx.stroke();
+    // Наплечники-слои
+    for (let k = 0; k < 3; k++) {
+      ctx.fillStyle = k % 2 ? "#236b61" : "#1a5a52";
+      ctx.beginPath(); ctx.ellipse(3, -69 + k * 4.6, 11 - k * 1.4, 4.6, .14, Math.PI * 1.05, Math.PI * 2.05); ctx.fill();
+      ctx.strokeStyle = "rgba(216,178,92,.55)"; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.ellipse(3, -69 + k * 4.6, 11 - k * 1.4, 4.6, .14, Math.PI * 1.05, Math.PI * 2.05); ctx.stroke();
+    }
+    // Диагональный ремень и пояс с пряжкой-узлом
+    ctx.strokeStyle = "#4e3520"; ctx.lineWidth = 5.4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(8, -67); ctx.lineTo(-3, -48); ctx.stroke();
+    ctx.fillStyle = "#3d2716";
+    ctx.beginPath(); ctx.moveTo(-6, -46); ctx.lineTo(9, -46); ctx.lineTo(9, -38.6); ctx.lineTo(-6, -38.6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#d9a93c";
+    ctx.beginPath();
+    ctx.moveTo(9.6, -42.4); ctx.lineTo(13, -45.6); ctx.lineTo(15.6, -42.4); ctx.lineTo(13, -39.2);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#8a5f1e";
+    ctx.beginPath(); ctx.arc(13, -42.4, 1.8, 0, Math.PI * 2); ctx.fill();
+    // Мешочек на бедре сзади
+    ctx.fillStyle = "#5a4028";
+    rrPath(ctx, -12.4, -42, 10.4, 11.4, 3.6); ctx.fill();
+    ctx.fillStyle = "#6d4e30";
+    rrPath(ctx, -12.4, -42, 10.4, 4.6, 3); ctx.fill();
+    ctx.fillStyle = "#d9a93c";
+    ctx.beginPath(); ctx.arc(-7.2, -38.8, 1.5, 0, Math.PI * 2); ctx.fill();
+  } else if (fairy) {
+    // Юбка-лепестки (задняя прядь — длинный шлейф)
+    const skirtCols = ["#f9b8d4", "#f48fc0", "#eda0ca"];
+    [[-26, -15, -6, -34], [16, -14, 3, -38], [8, -10, 1, -42]].forEach(([tx2, ty2, mx2, girth], k) => {
+      ctx.fillStyle = skirtCols[k];
+      ctx.strokeStyle = "rgba(196,90,138,.55)"; ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-3 + k * 2, -46);
+      ctx.quadraticCurveTo(mx2, -32, tx2, ty2 - 4);
+      ctx.quadraticCurveTo(tx2 + 4, ty2 + 4, tx2 + 9, ty2 - 2);
+      ctx.quadraticCurveTo(tx2 + 12, ty2 + 5, 4 + k * 2, ty2 + 6);
+      ctx.quadraticCurveTo(6, -30, 2 + k * 2, -46);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    });
+    ctx.fillStyle = "rgba(255,255,255,.75)";
+    [[-14, -24], [6, -26], [-4, -18], [10, -20]].forEach(([sx, sy]) => {
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 2.6); ctx.lineTo(sx + .9, sy - .9); ctx.lineTo(sx + 2.6, sy); ctx.lineTo(sx + .9, sy + .9);
+      ctx.lineTo(sx, sy + 2.6); ctx.lineTo(sx - .9, sy + .9); ctx.lineTo(sx - 2.6, sy); ctx.lineTo(sx - .9, sy - .9);
+      ctx.closePath(); ctx.fill();
+    });
+    // Лиф
+    ctx.fillStyle = linGrad(ctx, -3, -70, 10, -44, [[0, "#f6a8c8"], [.6, "#ee7fb4"], [1, "#d95f9c"]]);
+    ctx.beginPath();
+    ctx.moveTo(-4, -66);
+    ctx.quadraticCurveTo(-5, -56, -2, -47);
+    ctx.lineTo(6, -45);
+    ctx.quadraticCurveTo(11, -54, 9.4, -62);
+    ctx.quadraticCurveTo(8, -68, 2, -69);
+    ctx.quadraticCurveTo(-3, -69.4, -4, -66);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#d9a93c"; ctx.lineWidth = 1.7; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, -66);
+    ctx.quadraticCurveTo(6, -58, 3, -50);
+    ctx.quadraticCurveTo(5.4, -46, 6.4, -45);
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(5.6, -58, 2.6, Math.PI * .2, Math.PI * 1.7); ctx.stroke();
+    ctx.fillStyle = "#ffc2da";
+    [[7, -62], [4, -64.6], [8.4, -58]].forEach(([fx, fy]) => {
+      for (let pet = 0; pet < 5; pet++) {
+        const a = pet / 5 * Math.PI * 2 + fx;
+        ctx.beginPath(); ctx.arc(fx + Math.cos(a) * 1.7, fy + Math.sin(a) * 1.7, 1.5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = "#ffd35c";
+      ctx.beginPath(); ctx.arc(fx, fy, 1.1, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffc2da";
+    });
+    ctx.strokeStyle = "#f6c453"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(2, -45.4, 5.6, Math.PI * .2, Math.PI * .95); ctx.stroke();
+  } else { // русалка
+    ctx.fillStyle = linGrad(ctx, -4, -70, 10, -44, [[0, SKIN.light], [.6, SKIN.mid], [1, SKIN.shade]]);
+    ctx.beginPath();
+    ctx.moveTo(-4, -67);
+    ctx.quadraticCurveTo(-5, -56, -2, -47);
+    ctx.lineTo(5, -45);
+    ctx.quadraticCurveTo(10, -53, 8.6, -61);
+    ctx.quadraticCurveTo(7, -67, 2, -68.4);
+    ctx.quadraticCurveTo(-3, -69, -4, -67);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(150,80,50,.5)";
+    ctx.beginPath(); ctx.arc(4.4, -50, 1.3, 0, Math.PI * 2); ctx.fill(); // пупок
+    ctx.fillStyle = "rgba(255,255,255,.16)";
+    ctx.beginPath(); ctx.ellipse(4, -62, 3.4, 6, .2, 0, Math.PI * 2); ctx.fill();
+    // Панцирь-лиф в профиль
+    ctx.fillStyle = linGrad(ctx, 0, -66, 11, -54, [[0, "#a678e8"], [1, "#6e3fc0"]]);
+    ctx.beginPath();
+    ctx.moveTo(0, -65);
+    ctx.quadraticCurveTo(11, -66, 12.4, -60);
+    ctx.quadraticCurveTo(12, -55, 7, -54.4);
+    ctx.quadraticCurveTo(2, -55, 1, -59);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#e8c268"; ctx.lineWidth = 1.8; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(7.4, -60.4, 4.8, Math.PI * .15, Math.PI * .92); ctx.stroke();
+    ctx.strokeStyle = "rgba(70,35,130,.55)"; ctx.lineWidth = 1.3;
+    [2.6, 5.4, 8.2].forEach(ox => {
+      ctx.beginPath(); ctx.moveTo(ox + 1.4, -64.6); ctx.quadraticCurveTo(ox + 2.6, -60, ox + 1.6, -55.4); ctx.stroke();
+    });
+    ctx.fillStyle = "#b18cff";
+    ctx.beginPath();
+    ctx.moveTo(11.6, -60.4); ctx.lineTo(13.4, -57.6); ctx.lineTo(11.6, -54.8); ctx.lineTo(10, -57.6);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.8)";
+    ctx.beginPath(); ctx.arc(11.2, -58.4, .9, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(232,194,104,.9)"; ctx.lineWidth = 1.3; ctx.setLineDash([2.4, 2]);
+    ctx.beginPath(); ctx.moveTo(11.4, -54.6); ctx.quadraticCurveTo(13, -51, 10.4, -48.4); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#e8c268";
+    ctx.beginPath(); ctx.arc(10.4, -48, 1.5, 0, Math.PI * 2); ctx.fill();
+    // Жемчуг и ракушка на бедре
+    ctx.strokeStyle = "rgba(253,246,255,.9)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(2, -69, 7.4, Math.PI * .3, Math.PI * .85); ctx.stroke();
+    ctx.fillStyle = "#ffd9ec";
+    ctx.beginPath(); ctx.arc(5.6, -44.6, 4.4, Math.PI, 0); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(160,90,140,.7)"; ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(5.6, -44.6); ctx.lineTo(3.4, -47.6);
+    ctx.moveTo(5.6, -44.6); ctx.lineTo(5.6, -48.4);
+    ctx.moveTo(5.6, -44.6); ctx.lineTo(7.8, -47.6);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(217,169,60,.9)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(1, -44, 5.4, Math.PI * .25, Math.PI * .8); ctx.stroke();
+  }
+
+  drawLegSide(phase, false);
+  const nearArm = drawArmSide(phase + Math.PI, false);
+
+  /* -- Оружие ближней руки -- */
+  if (cid === "ork") {
+    ctx.save();
+    ctx.translate(nearArm.hx, nearArm.hy);
+    ctx.rotate(-2.25 + Math.sin(phase + Math.PI) * .22 * mv);
+    ctx.fillStyle = linGrad(ctx, -7, 0, 7, 0, [[0, "#7d5533"], [.5, "#5f3f24"], [1, "#422a15"]]);
+    ctx.beginPath();
+    ctx.moveTo(-4.4, 4);
+    ctx.quadraticCurveTo(-6.6, -16, -9, -34);
+    ctx.quadraticCurveTo(-9.6, -42, -5, -44);
+    ctx.quadraticCurveTo(0, -45.6, 4.6, -44);
+    ctx.quadraticCurveTo(9.2, -42, 8.8, -34);
+    ctx.quadraticCurveTo(6.4, -16, 4.4, 4);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(255,230,180,.35)"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(-3.4, -6); ctx.quadraticCurveTo(-5.4, -20, -6.4, -34); ctx.stroke();
+    ctx.fillStyle = "#a8aeb6";
+    [[-8.6, -26], [8.2, -21], [-7.8, -36], [7.6, -33], [0, -44.4]].forEach(([sx2, sy2]) => {
+      ctx.beginPath();
+      ctx.moveTo(sx2 - 2.6, sy2);
+      ctx.lineTo(sx2 + 1.2, sy2 - 7.6);
+      ctx.lineTo(sx2 + 4.6, sy2 + .6);
+      ctx.closePath(); ctx.fill();
+    });
+    ctx.strokeStyle = "#3d2716"; ctx.lineWidth = 2.4;
+    [[-3.4, -8], [-4.2, -15]].forEach(([yy]) => {
+      ctx.beginPath(); ctx.moveTo(-5.6, yy); ctx.lineTo(5.4, yy + 1.2); ctx.stroke();
+    });
+    ctx.fillStyle = "#9aa0a8";
+    ctx.beginPath(); ctx.arc(-5.8, -11, 1.5, 0, Math.PI * 2); ctx.arc(5.6, -18, 1.4, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#2e1c0c"; ctx.lineWidth = 1.6;
+    for (let k = 0; k < 3; k++) {
+      ctx.beginPath(); ctx.moveTo(-4.6, 1 + k * 2.2); ctx.lineTo(4.6, 2.4 + k * 2.2); ctx.stroke();
+    }
+    ctx.restore();
+  } else if (cid === "elf") {
+    ctx.save();
+    ctx.translate(nearArm.hx + 9, nearArm.hy + 1);
+    ctx.rotate(.1 + Math.sin(phase + Math.PI) * .07 * mv);
+    ctx.strokeStyle = "#6b4a26"; ctx.lineWidth = 4.4; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, -39);
+    ctx.quadraticCurveTo(11, 0, 0, 39);
+    ctx.stroke();
+    ctx.strokeStyle = "#a87c40"; ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-1.4, -37);
+    ctx.quadraticCurveTo(8.8, 0, -1.4, 37);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(245,240,225,.85)"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(0, -39); ctx.lineTo(0, 39); ctx.stroke();
+    ctx.fillStyle = "#4e3018";
+    ctx.fillRect(-3.4, -6, 6.8, 12);
+    ctx.strokeStyle = "#d9a93c"; ctx.lineWidth = 1.7;
+    ctx.beginPath(); ctx.arc(2.6, -35.6, 3.2, Math.PI * .2, Math.PI * 1.7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(2.6, 35.6, 3.2, Math.PI * 1.2, Math.PI * 2.7); ctx.stroke();
+    ctx.strokeStyle = "rgba(245,240,220,.9)"; ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(1, -38.6);
+    ctx.quadraticCurveTo(-1.6, 0, 1, 38.6);
+    ctx.stroke();
+    ctx.restore();
+  } else if (fairy) {
+    const hx2 = nearArm.hx + 5, hy2 = nearArm.hy;
+    const pulse = 1 + Math.sin(t * 4 + seed) * .12;
+    const cg = ctx.createRadialGradient(hx2, hy2 - 56, 2, hx2, hy2 - 56, 26);
+    cg.addColorStop(0, "rgba(255,170,220,.5)");
+    cg.addColorStop(1, "rgba(255,170,220,0)");
+    ctx.fillStyle = cg;
+    ctx.beginPath(); ctx.arc(hx2, hy2 - 56, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#c2932f"; ctx.lineWidth = 4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(hx2, hy2 + 26); ctx.lineTo(hx2, hy2 - 50); ctx.stroke();
+    ctx.strokeStyle = "#f0cd78"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(hx2 - 1.2, hy2 + 24); ctx.lineTo(hx2 - 1.2, hy2 - 48); ctx.stroke();
+    ctx.strokeStyle = "#8a6420"; ctx.lineWidth = 1.6;
+    for (let k = 0; k < 5; k++) {
+      const yy = hy2 - 8 - k * 8;
+      ctx.beginPath(); ctx.moveTo(hx2 - 2.6, yy); ctx.lineTo(hx2 + 2.6, yy - 3); ctx.stroke();
+    }
+    ctx.strokeStyle = "#d9a93c"; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(hx2, hy2 - 50, 4.4, 0, Math.PI * 2); ctx.stroke();
+    ctx.save(); ctx.translate(hx2, hy2 - 58); ctx.scale(pulse, pulse);
+    ctx.fillStyle = linGrad(ctx, -6, -9, 6, 9, [[0, "#ffc2e2"], [.55, "#f27bb8"], [1, "#c94f92"]]);
+    ctx.beginPath();
+    ctx.moveTo(0, -9); ctx.lineTo(6, 0); ctx.lineTo(0, 9); ctx.lineTo(-6, 0);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.75)"; ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(0, 9); ctx.moveTo(-6, 0); ctx.lineTo(6, 0); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = "rgba(255,230,170,.95)";
+    for (let k = 0; k < 3; k++) {
+      const a = t * 3 + k * 2.1 + seed;
+      const ox = hx2 + Math.cos(a) * 13, oy = hy2 - 58 + Math.sin(a) * 10;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy - 2.4); ctx.lineTo(ox + .8, oy - .8); ctx.lineTo(ox + 2.4, oy); ctx.lineTo(ox + .8, oy + .8);
+      ctx.lineTo(ox, oy + 2.4); ctx.lineTo(ox - .8, oy + .8); ctx.lineTo(ox - 2.4, oy); ctx.lineTo(ox - .8, oy - .8);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  /* -- Голова в профиль -- */
+  const headY = -84 + breathe * .6;
+  const hcx = 6;
+  // Ухо (рисуем до волос спереди, но после лица покажем поверх контура)
+  ctx.fillStyle = radGrad(ctx, hcx - 1, headY - 3, 12, [[0, SKIN.light], [1, SKIN.shade]]);
+  ctx.beginPath();
+  ctx.moveTo(hcx - 3, headY - 5);
+  ctx.quadraticCurveTo(hcx + 8, headY - 10.5, hcx + 10.4, headY - 3.4);
+  ctx.quadraticCurveTo(hcx + 13.2, headY - 1, hcx + 9.4, headY + 1.4);
+  ctx.quadraticCurveTo(hcx + 13.4, headY + 3.6, hcx + 10.6, headY + 5.2);
+  ctx.quadraticCurveTo(hcx + 10.8, headY + 8, hcx + 8.4, headY + 10.4);
+  ctx.quadraticCurveTo(hcx + 9.4, headY + 14.6, hcx + 4.6, headY + 15.8);
+  ctx.quadraticCurveTo(hcx - 2, headY + 14.4, hcx - 5.6, headY + 8.6);
+  ctx.quadraticCurveTo(hcx - 8.6, headY + 1, hcx - 7.4, headY - 5.4);
+  ctx.quadraticCurveTo(hcx - 5.8, headY - 9.6, hcx - 3, headY - 5);
+  ctx.closePath(); ctx.fill();
+  if (cid === "ork") {
+    ctx.fillStyle = SKIN.shade;
+    ctx.beginPath(); ctx.ellipse(hcx + 3, headY + 10.4, 7.6, 5.4, 0, 0, Math.PI); ctx.fill();
+    // Борода-козлик
+    ctx.fillStyle = "#241c12";
+    ctx.beginPath();
+    ctx.moveTo(hcx + 2, headY + 11);
+    ctx.quadraticCurveTo(hcx + 8.4, headY + 12, hcx + 8.8, headY + 15.4);
+    ctx.lineTo(hcx + 6.6, headY + 14.4);
+    ctx.lineTo(hcx + 5.4, headY + 18.6);
+    ctx.lineTo(hcx + 3.4, headY + 14.2);
+    ctx.lineTo(hcx + 1.6, headY + 12.6);
+    ctx.closePath(); ctx.fill();
+  }
+  // Ухо
+  if (cid === "ork") {
+    ctx.fillStyle = linGrad(ctx, hcx - 6, headY - 6, hcx - 17, headY - 1, [[0, SKIN.light], [1, SKIN.shade]]);
+    ctx.beginPath();
+    ctx.moveTo(hcx - 5.4, headY - 5);
+    ctx.lineTo(hcx - 16.5, headY - 8.4);
+    ctx.lineTo(hcx - 6.2, headY + 3);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#d9a93c"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(hcx - 8.2, headY + 5.2, 2.6, 0, Math.PI * 2); ctx.stroke();
+  } else if (cid === "elf") {
+    ctx.fillStyle = linGrad(ctx, hcx - 5, headY - 6, hcx - 18, headY - 1, [[0, SKIN.light], [1, SKIN.shade]]);
+    ctx.beginPath();
+    ctx.moveTo(hcx - 5, headY - 4.6);
+    ctx.lineTo(hcx - 18.4, headY - 7.4);
+    ctx.lineTo(hcx - 5.2, headY + 2.4);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(190,120,95,.6)"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(hcx - 6.6, headY - 3.2); ctx.lineTo(hcx - 14.6, headY - 5.6); ctx.stroke();
+  } else if (fairy) {
+    ctx.fillStyle = SKIN.mid;
+    ctx.beginPath();
+    ctx.moveTo(hcx - 4.8, headY - 4.4);
+    ctx.lineTo(hcx - 13.2, headY - 8.6);
+    ctx.lineTo(hcx - 4.6, headY + 2);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#d9a93c"; ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.moveTo(hcx - 7.4, headY + 3.2); ctx.lineTo(hcx - 7, headY + 7); ctx.stroke();
+    ctx.fillStyle = "#f49ad9";
+    ctx.beginPath();
+    ctx.moveTo(hcx - 8.8, headY + 10);
+    ctx.lineTo(hcx - 7, headY + 7.2);
+    ctx.lineTo(hcx - 5.2, headY + 10);
+    ctx.closePath(); ctx.fill();
+  } else {
+    ctx.fillStyle = SKIN.mid;
+    ctx.beginPath(); ctx.arc(hcx - 5.6, headY + 1, 3.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fdf6ff";
+    ctx.beginPath(); ctx.arc(hcx - 5, headY + 4.8, 1.8, 0, Math.PI * 2); ctx.fill();
+  }
+  // Лицо в профиль
+  const irisC = { ork: "#d9941e", elf: "#5f97a3", fairy: "#9a5fd0", mermaid: "#3f9e78" }[cid];
+  const ey = headY - 1;
+  if (!blink) {
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.ellipse(hcx + 4.2, ey, 3.1, 3.5, .12, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = irisC;
+    ctx.beginPath(); ctx.arc(hcx + 5.6, ey + .2, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#140e0a";
+    ctx.beginPath(); ctx.arc(hcx + 6, ey + .2, 1, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.95)";
+    ctx.beginPath(); ctx.arc(hcx + 6.4, ey - .6, .7, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(30,18,12,.85)"; ctx.lineWidth = 1.5; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(hcx + 4.2, ey - .2, 3.1, Math.PI * 1.1, Math.PI * 1.95); ctx.stroke();
+    if (cid !== "ork") {
+      ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(hcx + 1.4, ey - 1.6); ctx.lineTo(hcx - .6, ey - 2.8); ctx.stroke();
+    }
+  } else {
+    ctx.strokeStyle = "rgba(40,24,16,.9)"; ctx.lineWidth = 1.7; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(hcx + 1.2, ey); ctx.lineTo(hcx + 7.2, ey + .4); ctx.stroke();
+  }
+  // Бровь
+  ctx.strokeStyle = cid === "ork" ? "#1e2c10" : cid === "elf" ? "#a87f3f" : fairy ? "#b06a8a" : "#8a3b22";
+  ctx.lineWidth = cid === "ork" ? 3.2 : 2; ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(hcx - .4, ey - 5.4 + (cid === "ork" ? 1 : 0));
+  ctx.quadraticCurveTo(hcx + 4, ey - 6.4, hcx + 8.8, ey - 4.6 + (cid === "ork" ? 1.6 : 0));
+  ctx.stroke();
+  // Ноздря и носогубная тень
+  ctx.fillStyle = "rgba(90,45,25,.55)";
+  ctx.beginPath(); ctx.arc(hcx + 9.6, headY + 5.4, 1.1, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(120,70,40,.35)"; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(hcx + 8.6, headY + 8, 2.4, Math.PI * .3, Math.PI * .85); ctx.stroke();
+  // Рот
+  const my = headY + 10.6;
+  if (cid === "ork") {
+    ctx.fillStyle = "#2c1408";
+    ctx.beginPath();
+    ctx.moveTo(hcx + 5.4, my);
+    ctx.quadraticCurveTo(hcx + 9.4, my + 1.2, hcx + 10, my + 2.6);
+    ctx.quadraticCurveTo(hcx + 7.4, my + 3.6, hcx + 5.2, my + 2);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#f2e7cc";
+    ctx.fillRect(hcx + 6.2, my + .8, 2.8, 1.5);
+    ctx.fillStyle = linGrad(ctx, hcx + 8, my + 2, hcx + 9, my - 5, [[0, "#cbb183"], [1, "#f7efda"]]);
+    ctx.beginPath();
+    ctx.moveTo(hcx + 6.8, my + 2.4);
+    ctx.quadraticCurveTo(hcx + 8.6, my - 2.4, hcx + 9.6, my - 5.6);
+    ctx.quadraticCurveTo(hcx + 10.6, my - 1.8, hcx + 10.4, my + 2.4);
+    ctx.closePath(); ctx.fill();
+  } else if (fairy) {
+    ctx.fillStyle = "#a83a58";
+    ctx.beginPath();
+    ctx.moveTo(hcx + 6.4, my);
+    ctx.quadraticCurveTo(hcx + 9.6, my + 1.4, hcx + 9.8, my + 3);
+    ctx.quadraticCurveTo(hcx + 7.4, my + 3.8, hcx + 6.2, my + 2.2);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#e87a9a";
+    ctx.beginPath(); ctx.ellipse(hcx + 7.8, my + 3.4, 1.7, 1.1, .4, 0, Math.PI); ctx.fill();
+  } else {
+    ctx.strokeStyle = cid === "mermaid" ? "#c25a6a" : "#a85a4a"; ctx.lineWidth = 1.9; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(hcx + 6, my);
+    ctx.quadraticCurveTo(hcx + 9, my + (cid === "mermaid" ? 2 : 1.4), hcx + 10.2, my + 1);
+    ctx.stroke();
+  }
+  if (fairy || mermaid) {
+    ctx.fillStyle = fairy ? "rgba(255,130,170,.35)" : "rgba(255,140,120,.28)";
+    ctx.beginPath(); ctx.ellipse(hcx + 4.6, ey + 5.6, 2.8, 2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(160,90,50,.45)";
+    [[2.8, 3.2], [5, 4], [7, 3.4]].forEach(([ox, oy]) => {
+      ctx.beginPath(); ctx.arc(hcx + ox, ey + oy, .7, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+  if (cid === "ork") {
+    ctx.strokeStyle = "rgba(230,200,160,.55)"; ctx.lineWidth = 1.3; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(hcx + 1, ey + 2); ctx.lineTo(hcx + 3.4, ey + 5.4); ctx.stroke();
+  }
+  // Волосы спереди (профиль)
+  if (cid === "ork") {
+    ctx.fillStyle = linGrad(ctx, hcx - 6, headY - 16, hcx + 4, headY - 4, [[0, "#2c2a24"], [1, "#100f0c"]]);
+    ctx.beginPath();
+    ctx.moveTo(hcx - 7.6, headY - 3);
+    const spikes = [[-8, -12], [-4.6, -7.4], [-2.6, -14.6], [1.2, -9.4], [3.4, -15.4], [6.4, -10.6], [9.4, -7.6]];
+    spikes.forEach(([ox, oy]) => ctx.lineTo(hcx + ox, headY + oy));
+    ctx.quadraticCurveTo(hcx + 9, headY - 4.6, hcx + 8.2, headY - 2.6);
+    ctx.quadraticCurveTo(hcx + 2, headY - 8.2, hcx - 3, headY - 7);
+    ctx.quadraticCurveTo(hcx - 6.4, headY - 6, hcx - 7.6, headY - 3);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(165,160,145,.5)"; ctx.lineWidth = 1.4; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(hcx + 1, headY - 13); ctx.lineTo(hcx + 1.6, headY - 6);
+    ctx.moveTo(hcx + 5.4, headY - 11); ctx.lineTo(hcx + 6, headY - 5.4);
+    ctx.stroke();
+  } else if (cid === "elf") {
+    ctx.fillStyle = linGrad(ctx, hcx - 8, headY - 12, hcx + 2, headY + 4, [[0, "#f2d894"], [.6, "#dbb968"], [1, "#bd9440"]]);
+    ctx.beginPath();
+    ctx.moveTo(hcx - 8.2, headY + 8);
+    ctx.bezierCurveTo(hcx - 9.4, headY - 8, hcx - 3, headY - 12.4, hcx + 4, headY - 11.6);
+    ctx.quadraticCurveTo(hcx + 9.6, headY - 10.6, hcx + 9.4, headY - 4.4);
+    ctx.quadraticCurveTo(hcx + 8.6, headY - 1.4, hcx + 6.4, headY - 2.6);
+    ctx.quadraticCurveTo(hcx + 3, headY - 7.6, hcx - 1, headY - 7.4);
+    ctx.quadraticCurveTo(hcx - 4.6, headY - 6.6, hcx - 5, headY - 1);
+    ctx.quadraticCurveTo(hcx - 5.4, headY + 4, hcx - 8.2, headY + 8);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(140,105,40,.6)"; ctx.lineWidth = 1.4; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(hcx + 2, headY - 11); ctx.quadraticCurveTo(hcx + 5.4, headY - 6, hcx + 4.6, headY - 1);
+    ctx.moveTo(hcx - 2.4, headY - 10); ctx.quadraticCurveTo(hcx - 4.6, headY - 4, hcx - 4, headY + 4);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,244,200,.65)";
+    ctx.beginPath(); ctx.moveTo(hcx + 5.6, headY - 10.4); ctx.quadraticCurveTo(hcx + 7.4, headY - 6, hcx + 6.6, headY - 1.6); ctx.stroke();
+  } else if (fairy) {
+    ctx.fillStyle = linGrad(ctx, hcx - 8, headY - 13, hcx + 2, headY + 6, [[0, "#f9c8de"], [1, "#e58bb4"]]);
+    ctx.beginPath(); ctx.arc(hcx - 3.4, headY - 13.4, 5.6, 0, Math.PI * 2); ctx.fill(); // пучок
+    ctx.strokeStyle = "rgba(190,95,145,.7)"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(hcx - 3.4, headY - 13.4, 3.4, Math.PI * .3, Math.PI * 1.7); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(hcx - 8.4, headY + 9);
+    ctx.bezierCurveTo(hcx - 9.6, headY - 7, hcx - 3, headY - 11.8, hcx + 4, headY - 11.2);
+    ctx.quadraticCurveTo(hcx + 9.8, headY - 10.4, hcx + 9.6, headY - 4.6);
+    ctx.lineTo(hcx + 7.4, headY - 6.4);
+    ctx.quadraticCurveTo(hcx + 4.6, headY - 3.4, hcx + 2, headY - 7.2);
+    ctx.quadraticCurveTo(hcx - .6, headY - 4, hcx - 3, headY - 7.6);
+    ctx.quadraticCurveTo(hcx - 5.6, headY - 4.4, hcx - 5.2, headY - 1.4);
+    ctx.quadraticCurveTo(hcx - 5, headY + 4, hcx - 8.4, headY + 9);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(200,105,155,.65)"; ctx.lineWidth = 1.5; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(hcx + 1, headY - 1, 3, Math.PI * .2, Math.PI * 1.7);
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(hcx - 4.6, headY + 3.4, 2.6, Math.PI * 1.1, Math.PI * 2.6); ctx.stroke();
+    // Цветок сбоку головы
+    ctx.fillStyle = "#ff7ba9";
+    for (let pet = 0; pet < 6; pet++) {
+      const a = pet / 6 * Math.PI * 2;
+      ctx.beginPath(); ctx.arc(hcx - 8.6 + Math.cos(a) * 3.2, headY - 6.4 + Math.sin(a) * 3.2, 2.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = "#ffe28a";
+    ctx.beginPath(); ctx.arc(hcx - 8.6, headY - 6.4, 2.1, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#8fce6a";
+    ctx.beginPath(); ctx.ellipse(hcx - 11.6, headY - 2.6, 3, 1.6, -.6, 0, Math.PI * 2); ctx.fill();
+  } else { // русалка
+    ctx.fillStyle = linGrad(ctx, hcx - 9, headY - 13, hcx + 2, headY + 8, [[0, "#ef6a3e"], [.55, "#cf4626"], [1, "#9e2c18"]]);
+    ctx.beginPath();
+    ctx.moveTo(hcx - 9.4, headY + 12);
+    ctx.bezierCurveTo(hcx - 11.4, headY - 8, hcx - 4, headY - 13.4, hcx + 3, headY - 12.8);
+    ctx.bezierCurveTo(hcx + 9, headY - 12.2, hcx + 11.6, headY - 6, hcx + 10.4, headY + 10);
+    ctx.quadraticCurveTo(hcx + 9.8, headY + 2, hcx + 8.6, headY - 2);
+    ctx.quadraticCurveTo(hcx + 5, headY - 8.6, hcx + .4, headY - 8.4);
+    ctx.quadraticCurveTo(hcx - 4.6, headY - 8, hcx - 6, headY - 1);
+    ctx.quadraticCurveTo(hcx - 6.8, headY + 5, hcx - 9.4, headY + 12);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(255,160,110,.6)"; ctx.lineWidth = 1.7; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(hcx + 4, headY - 11.4); ctx.quadraticCurveTo(hcx + 7.4, headY - 5, hcx + 6.6, headY + 4);
+    ctx.moveTo(hcx - 1, headY - 11.8); ctx.quadraticCurveTo(hcx - 3, headY - 5, hcx - 2.2, headY + 3);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(130,35,18,.65)";
+    ctx.beginPath(); ctx.arc(hcx - 7.8, headY + 8.4, 3, Math.PI * .2, Math.PI * 1.8); ctx.stroke();
+    ctx.fillStyle = "#ffd9ec";
+    ctx.beginPath(); ctx.arc(hcx + 7, headY - 8.4, 3.2, Math.PI, 0); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(160,90,140,.7)"; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.moveTo(hcx + 7, headY - 8.4); ctx.lineTo(hcx + 5.2, headY - 11); ctx.moveTo(hcx + 7, headY - 8.4); ctx.lineTo(hcx + 8.8, headY - 11); ctx.stroke();
+  }
+  // Блик по краю контура (контровой свет)
+  ctx.strokeStyle = "rgba(255,240,195,.3)"; ctx.lineWidth = 2.2; ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(hcx + 9.6, headY - 6);
+  ctx.quadraticCurveTo(hcx + 12.2, headY, hcx + 9.8, headY + 6);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/* ---- Плавание: персонажи в воде (русалка — как рыба) ---- */
+function drawHeroSwim(ctx, p, t, cid, SKIN, seed, phase, mv) {
+  const S = 1.12;
+  const mermaid = cid === "mermaid";
+  const swimT = t * 5.2 + phase * 1.5;
+  const bobH = Math.sin(swimT * 2) * 1.5;
+  ctx.save();
+  ctx.scale((p._face || 1) * S, S);
+
+  /* Подводная часть: ноги с гребком / хвост с волной */
+  if (mermaid) {
+    const sweep = Math.sin(swimT * 1.7);
+    const endX = sweep * 24, endY = 5 - Math.abs(Math.cos(swimT * 1.7)) * 4;
+    const cpx = sweep * 9, cpy = -22;
+    const qPt = tt => {
+      const a = (1 - tt) * (1 - tt), b = 2 * (1 - tt) * tt, c = tt * tt;
+      return {
+        x: a * 0 + b * cpx + c * endX, y: a * -46 + b * cpy + c * endY,
+        dx: 2 * (1 - tt) * cpx + 2 * tt * (endX - cpx),
+        dy: 2 * (1 - tt) * (cpy + 46) + 2 * tt * (endY - cpy)
+      };
+    };
+    const tailPath = () => {
+      ctx.beginPath();
+      for (let i = 0; i <= 10; i++) {
+        const tt = i / 10, pt = qPt(tt), dl = Math.hypot(pt.dx, pt.dy) || 1;
+        const nx = -pt.dy / dl, ny = pt.dx / dl, hw = 12 * (1 - tt * .52);
+        if (i === 0) ctx.moveTo(pt.x + nx * hw, pt.y + ny * hw); else ctx.lineTo(pt.x + nx * hw, pt.y + ny * hw);
+      }
+      for (let i = 10; i >= 0; i--) {
+        const tt = i / 10, pt = qPt(tt), dl = Math.hypot(pt.dx, pt.dy) || 1;
+        const nx = -pt.dy / dl, ny = pt.dx / dl, hw = 12 * (1 - tt * .52);
+        ctx.lineTo(pt.x - nx * hw, pt.y - ny * hw);
+      }
+      ctx.closePath();
+    };
+    ctx.globalAlpha = .9;
+    ctx.fillStyle = linGrad(ctx, 0, -46, endX, endY, [[0, "#3fc0ae"], [.55, "#1c8a96"], [1, "#11607e"]]);
+    tailPath(); ctx.fill();
+    ctx.save(); tailPath(); ctx.clip();
+    for (let row = 0; row < 8; row++) {
+      const yy = -48 + row * 6.5;
+      for (let col = -1; col < 4; col++) {
+        const xx = -34 + col * 10 + (row % 2 ? 5 : 0) + sweep * 8;
+        ctx.strokeStyle = "rgba(8,58,72,.4)"; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(xx, yy, 4.6, Math.PI * .1, Math.PI * .9); ctx.stroke();
+        ctx.strokeStyle = "rgba(170,255,240,.25)";
+        ctx.beginPath(); ctx.arc(xx, yy - 1.4, 4.6, Math.PI * .2, Math.PI * .65); ctx.stroke();
+      }
+    }
+    ctx.restore();
+    const ept = qPt(1);
+    ctx.save(); ctx.translate(endX, endY);
+    ctx.rotate(Math.atan2(ept.dy, ept.dx) + Math.PI / 2 + sweep * .35);
+    ctx.fillStyle = linGrad(ctx, 0, 0, 0, 30, [[0, "#2fa8a0"], [.6, "#7a6cc8"], [1, "rgba(150,130,230,.8)"]]);
+    ctx.strokeStyle = "rgba(205,225,255,.65)"; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-16, 4, -25, 12, -24, 21);
+    ctx.quadraticCurveTo(-17, 18, -13, 24);
+    ctx.quadraticCurveTo(-7, 19, -4, 27);
+    ctx.quadraticCurveTo(0, 21, 4, 27);
+    ctx.quadraticCurveTo(8, 19, 13, 24);
+    ctx.bezierCurveTo(25, 12, 16, 4, 0, 0);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  } else {
+    [-1, 1].forEach(sg => {
+      const kick = Math.sin(swimT * 2.3 + (sg < 0 ? 0 : Math.PI));
+      const kx = sg * 8 + sg * 2, ky = -24;
+      const fx = sg * 9 + kick * 3, fy = -3 + Math.cos(swimT * 2.3 + (sg < 0 ? 0 : Math.PI)) * 4;
+      limb(ctx, sg * 7, -44, kx, ky, cid === "ork" ? 10.4 : 8.6, SKIN.shade);
+      limb(ctx, kx, ky, fx, fy, cid === "ork" ? 8.2 : 7, SKIN.mid);
+      ctx.globalAlpha = .85;
+      ctx.fillStyle = cid === "elf" ? "#4e3520" : SKIN.shade;
+      ctx.beginPath(); ctx.ellipse(fx + 2, fy, cid === "elf" ? 8 : 7, 3.8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  /* Волосы/плавники на поверхности за плечами */
+  if (cid === "elf" || mermaid) {
+    const hCol = mermaid
+      ? linGrad(ctx, 0, -70, 0, -34, [[0, "#cf4626"], [1, "#8f2716"]])
+      : linGrad(ctx, 0, -70, 0, -36, [[0, "#dbb968"], [1, "#a97f38"]]);
+    ctx.fillStyle = hCol;
+    ctx.beginPath();
+    ctx.ellipse(0, -44, mermaid ? 27 : 22, 10, 0, Math.PI * .15, Math.PI * .95);
+    ctx.quadraticCurveTo(0, -30, mermaid ? -27 : -22, -44);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = mermaid ? "rgba(255,150,100,.5)" : "rgba(255,244,200,.5)";
+    ctx.lineWidth = 1.8; ctx.lineCap = "round";
+    for (let k = -2; k <= 2; k++) {
+      ctx.beginPath();
+      ctx.moveTo(k * 6, -50);
+      ctx.quadraticCurveTo(k * 9 + Math.sin(swimT * 2 + k) * 3, -42, k * 11, -37 + Math.abs(k));
+      ctx.stroke();
+    }
+  }
+
+  /* Торс над водой */
+  if (cid === "ork") {
+    ctx.fillStyle = linGrad(ctx, 0, -72, 0, -44, [[0, "#84b34c"], [.6, "#6da344"], [1, "#557a2e"]]);
+    ctx.beginPath();
+    ctx.moveTo(-19, -66);
+    ctx.quadraticCurveTo(-21, -52, -15, -44);
+    ctx.lineTo(15, -44);
+    ctx.quadraticCurveTo(21, -52, 19, -66);
+    ctx.quadraticCurveTo(10, -71, -10, -71);
+    ctx.quadraticCurveTo(-17, -70, -19, -66);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(30,50,15,.5)"; ctx.lineWidth = 2; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(-8.5, -57, 7.4, Math.PI * .15, Math.PI * .85); ctx.arc(8.5, -57, 7.4, Math.PI * .15, Math.PI * .85); ctx.stroke();
+    ctx.fillStyle = "#6d5741";
+    [-20, 20].forEach(sx => { ctx.beginPath(); ctx.ellipse(sx, -65, 10, 6.4, sx * .01, 0, Math.PI * 2); ctx.fill(); });
+    ctx.strokeStyle = "#3d2716"; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(0, -74, 11, Math.PI * .2, Math.PI * .8); ctx.stroke();
+    for (let k = 0; k < 6; k++) {
+      const a = Math.PI * (.26 + k * .096);
+      ctx.fillStyle = k % 2 ? "#e8dcc0" : "#8a6a44";
+      ctx.beginPath(); ctx.arc(Math.cos(a) * 11, -74 + Math.sin(a) * 11, 1.8, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = linGrad(ctx, 0, -64, 0, -50, [[0, "#f2e7cc"], [1, "#c9b183"]]);
+    ctx.beginPath();
+    ctx.moveTo(-3.6, -64); ctx.quadraticCurveTo(0, -61, 3.6, -64);
+    ctx.quadraticCurveTo(2.4, -54, 0, -50);
+    ctx.quadraticCurveTo(-2.4, -54, -3.6, -64);
+    ctx.closePath(); ctx.fill();
+  } else if (cid === "elf") {
+    ctx.fillStyle = linGrad(ctx, 0, -72, 0, -44, [[0, "#1e7268"], [1, "#11403c"]]);
+    ctx.beginPath();
+    ctx.moveTo(-15, -66);
+    ctx.quadraticCurveTo(-17, -52, -12, -44);
+    ctx.lineTo(12, -44);
+    ctx.quadraticCurveTo(17, -52, 15, -66);
+    ctx.quadraticCurveTo(8, -71, -8, -71);
+    ctx.quadraticCurveTo(-13, -70, -15, -66);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#d8b25c"; ctx.lineWidth = 2; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-6, -69); ctx.quadraticCurveTo(0, -60, 6, -69); ctx.stroke();
+    ctx.strokeStyle = "#4e3520"; ctx.lineWidth = 4.6;
+    ctx.beginPath(); ctx.moveTo(-13, -67); ctx.lineTo(9, -48); ctx.stroke();
+    ctx.fillStyle = "#d9a93c";
+    ctx.beginPath(); ctx.arc(0, -68.6, 2.4, 0, Math.PI * 2); ctx.fill();
+  } else { // русалка
+    ctx.fillStyle = linGrad(ctx, 0, -70, 0, -44, [[0, SKIN.light], [1, SKIN.shade]]);
+    ctx.beginPath();
+    ctx.moveTo(-11, -64);
+    ctx.quadraticCurveTo(-12, -52, -8, -44);
+    ctx.lineTo(8, -44);
+    ctx.quadraticCurveTo(12, -52, 11, -64);
+    ctx.quadraticCurveTo(6, -69, -6, -69);
+    ctx.quadraticCurveTo(-10, -68.4, -11, -64);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = linGrad(ctx, -11, -66, 11, -52, [[0, "#a678e8"], [1, "#6e3fc0"]]);
+    [-1, 1].forEach(sg => {
+      ctx.beginPath(); ctx.ellipse(sg * 6.4, -59.4, 6.6, 5.4, sg * .18, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#e8c268"; ctx.lineWidth = 1.7;
+      ctx.beginPath(); ctx.ellipse(sg * 6.4, -59.4, 6.6, 5.4, sg * .18, Math.PI * .15, Math.PI * .9); ctx.stroke();
+    });
+    ctx.fillStyle = "#b18cff";
+    ctx.beginPath();
+    ctx.moveTo(0, -63.6); ctx.lineTo(3.4, -59.4); ctx.lineTo(0, -55.2); ctx.lineTo(-3.4, -59.4);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(253,246,255,.9)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, -68, 8.6, Math.PI * .25, Math.PI * .75); ctx.stroke();
+  }
+
+  /* Руки: гребки */
+  [-1, 1].forEach(sg => {
+    const sx = sg * (cid === "ork" ? 17 : mermaid ? 11 : 14), sy = -63 + bobH * .4;
+    const a = mermaid ? swimT * 1.7 : swimT + (sg < 0 ? 0 : Math.PI);
+    const bend = mermaid ? 1 : 1;
+    const hx = sx + sg * (5 + Math.sin(a) * 6) * bend;
+    const hy = sy - 15 * Math.cos(a) - 3;
+    const ex = sx + sg * 8, ey = sy - 7 * Math.cos(a) + 3;
+    const upCol = cid === "elf" ? "#175751" : SKIN.mid;
+    const upW = cid === "ork" ? 10.6 : mermaid ? 6.4 : 7.6;
+    limb(ctx, sx, sy, ex, ey, upW, upCol);
+    limb(ctx, ex, ey, hx, hy, upW - 1.4, SKIN.mid);
+    if (cid === "ork") bandAlong(ctx, hx, hy, ex, ey, .3, upW, 5.4, "#4e3822");
+    if (mermaid) {
+      bandAlong(ctx, hx, hy, ex, ey, .3, upW + .6, 3, "#d9a93c");
+      bandAlong(ctx, hx, hy, ex, ey, .48, upW + .4, 2.6, "#c2932f");
+    }
+    if (cid === "elf") bandAlong(ctx, hx, hy, ex, ey, .3, upW + .4, 4.6, "#3d2716");
+    drawHand(ctx, hx, hy, 4, SKIN.mid, SKIN.line);
+    if (Math.cos(a) > .72) { // рука вошла в воду — брызги
+      ctx.fillStyle = "rgba(255,255,255,.8)";
+      for (let k = 0; k < 4; k++) {
+        const bx = hx + (k - 1.5) * 4.2, by = -44 - Math.abs(Math.sin(swimT * 7 + k * 2)) * 5;
+        ctx.beginPath(); ctx.arc(bx, by, 1.5 + (k % 2) * .6, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  });
+
+  /* Голова над водой */
+  const headY = -82 + bobH;
+  const headR = cid === "ork" ? 11.4 : 10, headRY = cid === "ork" ? 10.6 : 11.4;
+  ctx.fillStyle = SKIN.shade;
+  ctx.fillRect(-4.2, headY + headRY - 5, 8.4, 9);
+  ctx.fillStyle = radGrad(ctx, -3.6, headY - headRY * .75, headR * .4, [[0, SKIN.light], [.62, SKIN.mid], [1, SKIN.shade]]);
+  ctx.beginPath(); ctx.ellipse(0, headY, headR, headRY, 0, 0, Math.PI * 2); ctx.fill();
+  if (cid === "ork") {
+    ctx.fillStyle = SKIN.shade;
+    ctx.beginPath(); ctx.ellipse(0, headY + headRY * .42, headR * .94, headRY * .62, 0, 0, Math.PI); ctx.fill();
+  }
+  // Уши
+  if (cid === "elf") {
+    [-1, 1].forEach(sg => {
+      ctx.fillStyle = SKIN.mid;
+      ctx.beginPath();
+      ctx.moveTo(sg * (headR - 1.4), headY - 4.6);
+      ctx.lineTo(sg * (headR + 11.6), headY - 7.4);
+      ctx.lineTo(sg * (headR - 1), headY + 2.6);
+      ctx.closePath(); ctx.fill();
+    });
+  } else if (cid === "ork") {
+    [-1, 1].forEach(sg => {
+      ctx.fillStyle = SKIN.mid;
+      ctx.beginPath();
+      ctx.moveTo(sg * (headR - 1), headY - 5);
+      ctx.lineTo(sg * (headR + 10.4), headY - 8.6);
+      ctx.lineTo(sg * (headR - 1.4), headY + 3.4);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#d9a93c"; ctx.lineWidth = 1.9;
+      ctx.beginPath(); ctx.arc(sg * (headR + 2.2), headY + 5.4, 2.7, 0, Math.PI * 2); ctx.stroke();
+    });
+  } else {
+    [-1, 1].forEach(sg => {
+      ctx.fillStyle = SKIN.mid;
+      ctx.beginPath(); ctx.arc(sg * headR, headY + 1, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fdf6ff";
+      ctx.beginPath(); ctx.arc(sg * (headR + .6), headY + 4.6, 1.7, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+  const ey = headY - 1.2, exOff = cid === "ork" ? 5.3 : 4.9;
+  const irisC = { ork: "#d9941e", elf: "#5f97a3", mermaid: "#3f9e78" }[cid] || "#5f97a3";
+  [-1, 1].forEach(sg => { drawEye(ctx, sg * exOff, ey, irisC, cid !== "ork", false); });
+  // Решительные брови
+  drawBrow(ctx, -exOff, ey - 5.2, cid === "ork" ? 7.6 : 6.4, .3, cid === "ork" ? "#1e2c10" : "#7a4a34", cid === "ork" ? 3 : 2.1);
+  drawBrow(ctx, exOff, ey - 5.2, cid === "ork" ? 7.6 : 6.4, -.3, cid === "ork" ? "#1e2c10" : "#7a4a34", cid === "ork" ? 3 : 2.1);
+  ctx.strokeStyle = "rgba(120,70,40,.4)"; ctx.lineWidth = 1.4; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.arc(0, ey + 4.4, cid === "ork" ? 3.1 : 2.2, Math.PI * .2, Math.PI * .8); ctx.stroke();
+  const my = ey + (cid === "ork" ? 7.2 : 7.6);
+  if (cid === "ork") {
+    ctx.fillStyle = "#2c1408";
+    ctx.beginPath();
+    ctx.moveTo(-5.6, my);
+    ctx.quadraticCurveTo(0, my + 4.2, 5.6, my);
+    ctx.quadraticCurveTo(0, my + 1.6, -5.6, my);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#f2e7cc";
+    [-1, 1].forEach(sg => {
+      ctx.beginPath();
+      ctx.moveTo(sg * 5.4 - 1.8, my + 1.4);
+      ctx.quadraticCurveTo(sg * 5.6, my - 2.6, sg * 6, my - 5);
+      ctx.quadraticCurveTo(sg * 6.8, my - 2, sg * 6.8, my + 1.4);
+      ctx.closePath(); ctx.fill();
+    });
+  } else {
+    ctx.strokeStyle = cid === "mermaid" ? "#c25a6a" : "#a85a4a"; ctx.lineWidth = 1.9; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-3, my);
+    ctx.quadraticCurveTo(0, my + 1.8, 3, my);
+    ctx.stroke();
+  }
+  // Капли воды на лице
+  ctx.fillStyle = "rgba(220,245,255,.9)";
+  [[-6.4, ey + 4], [6.8, ey + 3], [-3, ey + 8.6], [4.4, ey + 9.4]].forEach(([dx, dy]) => {
+    ctx.beginPath(); ctx.arc(dx, dy, 1.1, 0, Math.PI * 2); ctx.fill();
+  });
+  // Мокрые волосы
+  if (cid === "ork") {
+    ctx.fillStyle = linGrad(ctx, 0, headY - headRY - 7, 0, headY - 2, [[0, "#2c2a24"], [1, "#100f0c"]]);
+    ctx.beginPath();
+    ctx.moveTo(-headR * .92, headY - headRY * .42);
+    [[-11, -12], [-6.5, -16.5], [-2.4, -12.6], [1.2, -17.4], [5, -12.2], [8.6, -15.4], [11.4, -8.4]].forEach(([ox, oy]) => ctx.lineTo(ox, headY + oy));
+    ctx.quadraticCurveTo(0, headY - headRY * .98, headR * .92, headY - headRY * .42);
+    ctx.closePath(); ctx.fill();
+  } else if (cid === "elf") {
+    ctx.fillStyle = linGrad(ctx, 0, headY - headRY - 4, 0, headY + 10, [[0, "#e9cd82"], [1, "#a87f38"]]);
+    ctx.beginPath();
+    ctx.moveTo(-headR * .98, headY + 6);
+    ctx.bezierCurveTo(-headR * 1.05, headY - headRY * .8, -headR * .5, headY - headRY - 3.2, 0, headY - headRY - 3.4);
+    ctx.bezierCurveTo(headR * .5, headY - headRY - 3.2, headR * 1.05, headY - headRY * .8, headR * .98, headY + 6);
+    ctx.quadraticCurveTo(headR * .6, headY - 4, 0, headY - headRY * .74);
+    ctx.quadraticCurveTo(-headR * .6, headY - 4, -headR * .98, headY + 6);
+    ctx.closePath(); ctx.fill();
+  } else {
+    ctx.fillStyle = linGrad(ctx, 0, headY - headRY - 6, 0, headY + 12, [[0, "#e05a34"], [1, "#8f2716"]]);
+    ctx.beginPath();
+    ctx.moveTo(-headR * 1.05, headY + 10);
+    ctx.bezierCurveTo(-headR * 1.28, headY - headRY * .7, -headR * .8, headY - headRY - 4.6, -headR * .3, headY - headRY - 5);
+    ctx.bezierCurveTo(headR * .3, headY - headRY - 5.4, headR * 1.05, headY - headRY * .9, headR * 1.05, headY + 10);
+    ctx.quadraticCurveTo(headR * .7, headY + 2, 0, headY - headRY * .8);
+    ctx.quadraticCurveTo(-headR * .7, headY + 2, -headR * 1.05, headY + 10);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(255,160,110,.55)"; ctx.lineWidth = 1.7; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-6, headY - headRY - 2); ctx.quadraticCurveTo(-7.6, headY - 3, -6.8, headY + 5);
+    ctx.moveTo(6, headY - headRY - 2); ctx.quadraticCurveTo(7.6, headY - 3, 6.8, headY + 5);
+    ctx.stroke();
+  }
+
+  /* Водяная плёнка поверх подводной части + пена и круги */
+  const waveTop = wx2 => -45 + Math.sin(wx2 * .28 + swimT * 3) * 2.2;
+  ctx.beginPath();
+  ctx.moveTo(-54, waveTop(-54));
+  for (let x = -54; x <= 54; x += 6) ctx.lineTo(x, waveTop(x));
+  ctx.lineTo(54, 18); ctx.lineTo(-54, 18);
+  ctx.closePath();
+  const wg = linGrad(ctx, 0, -46, 0, 18, [[0, "rgba(70,160,215,.36)"], [1, "rgba(14,70,130,.62)"]]);
+  ctx.fillStyle = wg; ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-54, waveTop(-54));
+  for (let x = -54; x <= 54; x += 6) ctx.lineTo(x, waveTop(x));
+  ctx.stroke();
+  for (let k = 0; k < 2; k++) {
+    const rr = (((t * 16 + seed * 9 + k * 11) % 26) + 26) % 26;
+    ctx.strokeStyle = "rgba(255,255,255," + (0.42 * (1 - rr / 26)).toFixed(3) + ")";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, -40, 34 + rr, 10 + rr * .34, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.fillStyle = "rgba(240,252,255,.85)";
+  for (let k = 0; k < 6; k++) {
+    const bx = -44 + k * 17 + Math.sin(swimT * 2 + k * 2.4) * 3;
+    const by = waveTop(bx) + 2 + Math.abs(Math.sin(swimT * 3 + k)) * 3;
+    ctx.beginPath(); ctx.ellipse(bx, by, 2.6, 1.4, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+
 function drawHero(ctx, p, t, isCurrent) {
   const S = 1.12;
   const zi = zoneIndexAtY(p.wy);
@@ -2289,6 +3547,8 @@ function drawHero(ctx, p, t, isCurrent) {
   const backView = (p._dirY || 1) < -0.55;
   const seed = p._seed || 0;
   const cid = p.charId;
+  const swimming = inWater && cid !== "fairy";
+  const sideView = !swimming && Math.abs(p._dirX || 0) > Math.abs(p._dirY || 0) * 0.8 && Math.abs(p._dirX || 0) > 0.18;
   const blink = ((((t / 3.4 + seed) % 1) + 1) % 1) < .045;
 
   const SKIN = {
@@ -2314,22 +3574,33 @@ function drawHero(ctx, p, t, isCurrent) {
   ctx.beginPath();
   ctx.ellipse(cid === "mermaid" ? -8 : 0, 3, fairy ? 21 : (cid === "ork" ? 30 : 25), fairy ? 6.4 : 8, 0, 0, Math.PI * 2);
   ctx.fill();
-  const hoverOff = fairy ? -(13 + Math.sin(t * 3 + seed) * 3) : 0;
+  if (swimming || sideView) {
+    if (swimming) drawHeroSwim(ctx, p, t, cid, SKIN, seed, phase, mv);
+    else drawHeroSide(ctx, p, t, cid, SKIN, seed, phase, mv, blink);
+    drawHeroPlate(ctx, p, t, isCurrent);
+    return;
+  }
+  const hoverOff = fairy ? -(21 + Math.sin(t * 3 + seed) * 4) : 0;
   const breathe = Math.sin(t * 2 + seed * 7) * 1.2;
-  const bobY = -Math.abs(Math.sin(phase)) * 5 * mv + hoverOff;
+  const bobY = -Math.abs(Math.sin(phase)) * (cid === "mermaid" && !inWater ? 13 : 5) * mv + hoverOff;
 
   ctx.scale((p._face || 1) * S, S);
   ctx.translate(0, bobY);
-  ctx.rotate(Math.sin(phase) * 0.035 * mv);
+  ctx.rotate(Math.sin(phase) * 0.035 * mv + (cid === "mermaid" && !inWater ? 0.05 * mv : fairy ? 0.06 * mv : 0));
 
   const legSwing = Math.sin(phase) * mv;
   const liftL = Math.max(0, -Math.cos(phase)) * 7 * mv;
   const liftR = Math.max(0, Math.cos(phase)) * 7 * mv;
   const hipY = -46;
-  const kneeLX = -8 + legSwing * 5, kneeLY = -23 - liftL * .45;
-  const kneeRX = 8 - legSwing * 5, kneeRY = -23 - liftR * .45;
-  const footLX = -9 + legSwing * 10, footLY = -2 - liftL;
-  const footRX = 9 - legSwing * 10, footRY = -2 - liftR;
+  let kneeLX = -8 + legSwing * 5, kneeLY = -23 - liftL * .45;
+  let kneeRX = 8 - legSwing * 5, kneeRY = -23 - liftR * .45;
+  let footLX = -9 + legSwing * 10, footLY = -2 - liftL;
+  let footRX = 9 - legSwing * 10, footRY = -2 - liftR;
+  if (fairy) { // фея летает: ноги висят вместе, без шага
+    const dsw = Math.sin(phase) * 2.2 * mv + Math.sin(t * 2.4 + seed) * 1.6;
+    kneeLX = -4 + dsw; kneeRX = 5 - dsw; kneeLY = -22; kneeRY = -22;
+    footLX = -4 + dsw * 1.6; footRX = 6 - dsw * 1.6; footLY = -6; footRY = -6;
+  }
 
   /* ===== Слой за телом: крылья феи, плащ эльфа, длинные волосы, хвост русалки ===== */
   if (fairy) {
@@ -2433,8 +3704,9 @@ function drawHero(ctx, p, t, isCurrent) {
   if (cid === "mermaid") {
     const inSea = inWater;
     const wig = Math.sin(phase * 1.5) * 8 * mv + Math.sin(t * 2 + seed) * 3 * (1 - mv);
-    const endX = inSea ? -38 : -28;
-    const endY = inSea ? -18 + Math.sin(t * 3 + seed) * 3 : -3 + Math.abs(Math.sin(phase * 1.5)) * -3 * mv;
+    const hopLand = Math.abs(Math.sin(phase)) * mv;
+    const endX = inSea ? -38 : -38 + hopLand * 9;
+    const endY = inSea ? -18 + Math.sin(t * 3 + seed) * 3 : -2 - hopLand * 13;
     const cpx = -15 + wig * .4, cpy = inSea ? -27 : -17;
     const qPt = tt => {
       const a = (1 - tt) * (1 - tt), b = 2 * (1 - tt) * tt, c = tt * tt;
@@ -3369,40 +4641,57 @@ function drawHero(ctx, p, t, isCurrent) {
     ctx.strokeStyle = "rgba(160,90,140,.7)"; ctx.lineWidth = 1.1;
     ctx.beginPath(); ctx.moveTo(8.4, headY - headRY * .62); ctx.lineTo(6.4, headY - headRY * .62 - 2.6); ctx.moveTo(8.4, headY - headRY * .62); ctx.lineTo(10.4, headY - headRY * .62 - 2.6); ctx.stroke();
   }
+
+  /* --- Микро-детали: блики, текстуры, контровой свет --- */
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(255,240,195,.30)"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(0, headY, headR, headRY, 0, -1.15, .75); ctx.stroke();
+  ctx.beginPath(); ctx.arc(15, -56, 10, -.8, .9); ctx.stroke();
+  if (cid === "ork") {
+    ctx.strokeStyle = "rgba(205,255,170,.30)"; ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(-8.5, -57, 7.4, Math.PI * .2, Math.PI * .55);
+    ctx.arc(8.5, -57, 7.4, Math.PI * .45, Math.PI * .8);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,.16)";
+    ctx.beginPath(); ctx.ellipse(-9, -63, 4, 2.2, .4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(10, -60, 3.4, 2, -.3, 0, Math.PI * 2); ctx.fill();
+    if (!backView) {
+      ctx.strokeStyle = "rgba(235,225,190,.6)"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(-headR * .5, headY + 1); ctx.lineTo(-headR * .22, headY + 4.6); ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(70,50,28,.45)"; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    [-24, -19, -14].forEach(px => { ctx.moveTo(px, -60); ctx.lineTo(px - 1.6, -54); });
+    [14, 19, 24].forEach(px => { ctx.moveTo(px, -60); ctx.lineTo(px + 1.6, -54); });
+    ctx.stroke();
+  } else if (cid === "elf") {
+    ctx.fillStyle = "#d8b25c";
+    for (let dx = -14; dx <= 14; dx += 7) { ctx.beginPath(); ctx.arc(dx, -40.6, 1.3, 0, Math.PI * 2); ctx.fill(); }
+    ctx.strokeStyle = "rgba(255,244,200,.4)"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(-3, headY - headRY - 1); ctx.lineTo(-3.4, headY - 4); ctx.stroke();
+  } else if (fairy) {
+    const gl = (.5 + Math.sin(t * 4 + seed) * .3).toFixed(2);
+    ctx.fillStyle = "rgba(255,255,255," + gl + ")";
+    [[-12, -30], [10, -24], [0, -36], [-6, -17]].forEach(([sx, sy]) => {
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 3); ctx.lineTo(sx + 1, sy - 1); ctx.lineTo(sx + 3, sy); ctx.lineTo(sx + 1, sy + 1);
+      ctx.lineTo(sx, sy + 3); ctx.lineTo(sx - 1, sy + 1); ctx.lineTo(sx - 3, sy); ctx.lineTo(sx - 1, sy - 1);
+      ctx.closePath(); ctx.fill();
+    });
+  } else {
+    ctx.strokeStyle = "rgba(200,255,240,.5)"; ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.arc(-16, -30, 5, Math.PI * .15, Math.PI * .7);
+    ctx.arc(-24, -15, 4.4, Math.PI * .2, Math.PI * .75);
+    ctx.arc(-9, -40, 5.4, Math.PI * .1, Math.PI * .6);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,.25)";
+    ctx.beginPath(); ctx.arc(-11, -60, 6, Math.PI * 1.15, Math.PI * 1.6); ctx.stroke();
+  }
   ctx.restore();
 
-  /* --- Табличка с именем и указатели --- */
-  ctx.font = "700 15px system-ui, sans-serif";
-  const tw = ctx.measureText(p.name).width + 20;
-  const plateY = p.wy - 124;
-  ctx.fillStyle = p.color;
-  rrPath(ctx, p.wx - tw / 2, plateY - 11, tw, 22, 11);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(0,0,0,.4)"; ctx.lineWidth = 1.6; ctx.stroke();
-  ctx.fillStyle = "#fff";
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(p.name, p.wx, plateY + 1);
-  if (isCurrent) {
-    const ay = plateY - 24 + Math.sin(t * 4.2) * 4;
-    ctx.fillStyle = "#f5c86e";
-    ctx.strokeStyle = "rgba(90,50,0,.85)"; ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(p.wx - 10, ay); ctx.lineTo(p.wx + 10, ay); ctx.lineTo(p.wx, ay + 13);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-  }
-  if (pendingQuest && pendingQuest.player === p) {
-    const tp = worldPointForPos(pendingQuest.pos);
-    const ang = Math.atan2(tp.y - p.wy, tp.x - p.wx);
-    ctx.save();
-    ctx.translate(p.wx, isCurrent ? plateY - 56 : plateY - 30);
-    ctx.rotate(ang);
-    ctx.fillStyle = "#ffd93c";
-    ctx.strokeStyle = "rgba(90,50,0,.8)"; ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(13, 0); ctx.lineTo(-7, -8); ctx.lineTo(-3, 0); ctx.lineTo(-7, 8);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.restore();
-  }
+  drawHeroPlate(ctx, p, t, isCurrent);
 }
 
 
