@@ -88,7 +88,7 @@ func _process(delta: float) -> void:
 	if orc != null:
 		# Идёт только когда персонаж реально движется по карте;
 		# поворачивается мордой туда, куда идёт; в воде ложится «плавать».
-		orc.set("auto_walk", move_amt > 0.08)
+		orc.set("move_amount", move_amt)
 		var target_yaw: float = 0.55 if face < 0 else -0.3
 		orc_yaw = lerp_angle(orc_yaw, target_yaw, minf(1.0, delta * 7.0))
 		var target_pitch: float = -1.05 if swimming else 0.0

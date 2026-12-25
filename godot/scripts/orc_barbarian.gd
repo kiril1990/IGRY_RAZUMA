@@ -13,10 +13,14 @@ extends Node3D
 @export var walk_amplitude := 0.48
 @export var auto_walk := true
 @export var controllable := false
+## Внешнее управление интенсивностью ходьбы 0..1 (ставит player.gd). -1 = не используется.
+@export var move_amount := -1.0
 
 var skeleton: Skeleton3D
 var bones := {}
 var walk_time := 0.0
+var _time := 0.0
+var _intensity := 0.0
 var _part_counter := 0
 
 var skin: Material
@@ -30,6 +34,7 @@ var hair: Material
 var ivory: Material
 var eye_mat: Material
 var black_mat: Material
+var gold: Material
 
 
 func _ready():
@@ -43,7 +48,7 @@ func _ready():
 # ==========================================
 
 func create_materials():
-    skin = mat("#648b32")
+    skin = mat("#648b32", 0.05, 0.55)
     dark_skin = mat("#426022")
     armor = mat("#383333", 0.75, 0.38)
     armor_edge = mat("#82705c", 0.7, 0.35)
@@ -54,6 +59,7 @@ func create_materials():
     ivory = mat("#eee0b9")
     eye_mat = mat("#d52c16", 0.1, 0.25)
     black_mat = mat("#100d0b")
+    gold = mat("#c9a227", 0.85, 0.35)
 
 
 func mat(color: String, metallic := 0.0, rough := 0.8):
@@ -185,6 +191,12 @@ func build_body():
         Vector3(0, 2.95, 0),
         Vector3(0, 3.48, 0), 0.27, skin)
 
+    for side in [-1, 1]:
+        sphere("Trap", Vector3(side * 0.42, 3.12, 0.06),
+            Vector3(0.42, 0.26, 0.3), skin)
+        sphere("Pec", Vector3(side * 0.34, 2.66, -0.36),
+            Vector3(0.4, 0.34, 0.2), skin)
+
 
 # ==========================================
 # LEGS
@@ -204,6 +216,9 @@ func build_legs():
             Vector3(x * 1.15, 0.92, 0),
             0.29, leather)
 
+        sphere("Quad", Vector3(x * 1.08, 1.32, -0.16),
+            Vector3(0.3, 0.36, 0.26), leather)
+
         sphere("Knee",
             Vector3(x * 1.15, 0.82, 0),
             Vector3(0.31, 0.28, 0.32), skin)
@@ -213,6 +228,9 @@ func build_legs():
             Vector3(x * 1.2, 0.28, 0),
             0.23, leather)
 
+        sphere("CalfMuscle", Vector3(x * 1.18, 0.66, 0.14),
+            Vector3(0.22, 0.3, 0.22), skin)
+
         sphere("Boot",
             Vector3(x * 1.2, 0.18, -0.12),
             Vector3(0.31, 0.22, 0.48), armor)
@@ -221,9 +239,8 @@ func build_legs():
             Vector3(x * 1.15, 0.83, -0.23),
             Vector3(0.31, 0.25, 0.13), armor)
 
-        box("ShinArmor",
-            Vector3(x * 1.2, 0.51, -0.2),
-            Vector3(0.42, 0.34, 0.15), armor)
+        sphere("ShinArmor", Vector3(x * 1.2, 0.51, -0.22),
+            Vector3(0.24, 0.2, 0.1), armor)
 
         for z in [-0.29, 0.29]:
             sphere("ArmorRivet",
@@ -250,6 +267,12 @@ func build_arms():
             Vector3(x * 1.12, 2.0, 0),
             0.3, skin)
 
+        sphere("Bicep", Vector3(x * 0.98, 2.52, -0.16),
+            Vector3(0.3, 0.42, 0.3), skin)
+
+        sphere("Tricep", Vector3(x * 0.95, 2.46, 0.18),
+            Vector3(0.28, 0.4, 0.28), skin)
+
         sphere("Elbow",
             Vector3(x * 1.12, 1.98, 0),
             Vector3(0.29, 0.28, 0.3), skin)
@@ -258,6 +281,9 @@ func build_arms():
             Vector3(x * 1.12, 1.96, 0),
             Vector3(x * 1.2, 1.32, 0),
             0.24, skin)
+
+        sphere("ForearmMuscle", Vector3(x * 1.17, 1.74, -0.08),
+            Vector3(0.26, 0.34, 0.26), skin)
 
         sphere("Hand",
             Vector3(x * 1.2, 1.22, -0.04),
@@ -275,6 +301,19 @@ func build_arms():
             Vector3(x * 1.17, 1.55, 0),
             Vector3(0.28, 0.25, 0.29), armor)
 
+        if side > 0:
+            capsule("ClubHandle",
+                Vector3(x * 1.2, 1.24, -0.06),
+                Vector3(x * 1.34, 0.66, -0.2), 0.06, leather)
+            sphere("ClubHead", Vector3(x * 1.36, 0.58, -0.23),
+                Vector3(0.24, 0.32, 0.24), armor_edge)
+            cone("ClubSpike", Vector3(1.36, 0.66, -0.23),
+                Vector3(1.6, 0.82, -0.3), 0.05, armor)
+            cone("ClubSpike", Vector3(1.36, 0.58, -0.23),
+                Vector3(1.18, 0.74, -0.38), 0.05, armor)
+            cone("ClubSpike", Vector3(1.36, 0.5, -0.23),
+                Vector3(1.38, 0.32, -0.3), 0.05, armor)
+
 
 # ==========================================
 # HEAD
@@ -288,11 +327,17 @@ func build_head():
     sphere("Jaw", Vector3(0, 3.43, -0.18),
         Vector3(0.39, 0.3, 0.34), dark_skin)
 
+    sphere("Nose", Vector3(0, 3.64, -0.44),
+        Vector3(0.12, 0.15, 0.11), skin)
+
     for side in [-1, 1]:
 
         sphere("Cheek",
             Vector3(side * 0.3, 3.62, -0.25),
             Vector3(0.2, 0.2, 0.19), skin)
+
+        sphere("Brow", Vector3(side * 0.2, 3.92, -0.38),
+            Vector3(0.17, 0.08, 0.1), dark_skin)
 
         sphere("EyeSocket",
             Vector3(side * 0.2, 3.82, -0.36),
@@ -313,13 +358,13 @@ func build_head():
 
         cone("Tusks",
             Vector3(side * 0.22, 3.48, -0.43),
-            Vector3(side * 0.24, 3.77, -0.47),
-            0.12, ivory)
+            Vector3(side * 0.25, 3.8, -0.48),
+            0.13, ivory)
 
         cone("Ear",
             Vector3(side * 0.4, 3.7, 0),
-            Vector3(side * 0.82, 4.0, 0),
-            0.2, dark_skin)
+            Vector3(side * 0.88, 4.04, 0),
+            0.17, dark_skin)
 
         sphere("HairSide",
             Vector3(side * 0.39, 3.78, 0.04),
@@ -327,6 +372,9 @@ func build_head():
 
     sphere("Beard", Vector3(0, 3.3, 0.12),
         Vector3(0.39, 0.3, 0.35), hair)
+
+    sphere("ChinBeard", Vector3(0, 3.3, -0.26),
+        Vector3(0.3, 0.24, 0.16), hair)
 
     for i in range(5):
         cone("BeardStrand",
@@ -336,6 +384,13 @@ func build_head():
 
     sphere("HairTop", Vector3(0, 4.05, 0.08),
         Vector3(0.46, 0.22, 0.43), hair)
+
+    sphere("Topknot", Vector3(0, 4.24, 0.1),
+        Vector3(0.17, 0.15, 0.17), hair)
+
+    capsule("Ponytail",
+        Vector3(0, 4.2, 0.16),
+        Vector3(0, 3.7, 0.36), 0.09, hair)
 
     for i in range(7):
         var x = (i - 3) * 0.11
@@ -356,9 +411,8 @@ func build_armor():
         Vector3(-0.88, 2.94, 0),
         Vector3(0.65, 0.3, 0.57), armor)
 
-    box("ShoulderPlate",
-        Vector3(-0.91, 2.83, -0.1),
-        Vector3(0.9, 0.18, 0.65), armor_edge)
+    sphere("ShoulderPlate", Vector3(-0.9, 2.98, -0.08),
+        Vector3(0.52, 0.15, 0.4), armor_edge)
 
     for i in range(5):
 
@@ -386,6 +440,16 @@ func build_armor():
         Vector3(0.65, 2.05, -0.38),
         0.07, leather)
 
+    capsule("ChestStrap2",
+        Vector3(-0.68, 2.05, -0.42),
+        Vector3(0.66, 3.0, -0.4),
+        0.07, leather)
+
+    for i in range(4):
+        var f: float = float(i + 1) / 5.0
+        var pa: Vector3 = Vector3(-0.7, 3.0, -0.46).lerp(Vector3(0.65, 2.05, -0.45), f)
+        sphere("Stud", pa, Vector3(0.055, 0.055, 0.055), gold)
+
 
 # ==========================================
 # BELT
@@ -398,9 +462,8 @@ func build_belt():
         Vector3(0.55, 1.67, -0.32),
         0.1, leather)
 
-    box("BeltPlate",
-        Vector3(0, 1.67, -0.44),
-        Vector3(0.32, 0.23, 0.08), armor_edge)
+    sphere("BeltPlate", Vector3(0, 1.67, -0.46),
+        Vector3(0.2, 0.17, 0.07), gold)
 
     sphere("Skull",
         Vector3(0.36, 1.67, -0.42),
@@ -418,15 +481,23 @@ func build_belt():
             Vector3(0.29 + i * 0.07, 1.57, -0.53),
             Vector3(0.035, 0.07, 0.025), ivory)
 
-    box("FrontCloth",
-        Vector3(0, 1.13, -0.38),
-        Vector3(0.65, 0.95, 0.07), cloth)
+    sphere("FrontCloth", Vector3(0, 1.12, -0.36),
+        Vector3(0.34, 0.52, 0.1), cloth)
 
     for side in [-1, 1]:
 
         sphere("FurWaist",
             Vector3(side * 0.45, 1.4, -0.18),
             Vector3(0.25, 0.2, 0.25), fur)
+
+    for i in range(7):
+        var fx: float = -0.48 + float(i) * 0.16
+        cone("FurStrand", Vector3(fx, 1.48, -0.3),
+            Vector3(fx * 1.18, 0.98, -0.4), 0.09, fur)
+
+    for side in [-1, 1]:
+        cone("SkullHorn", Vector3(0.36 + side * 0.2, 1.74, -0.42),
+            Vector3(0.36 + side * 0.34, 1.92, -0.4), 0.05, ivory)
 
 
 # ==========================================
@@ -549,7 +620,7 @@ func get_bone_for_part(part: MeshInstance3D) -> String:
         "Eye", "EyeSocket", "Pupil",
         "Eyebrow", "Tusks", "Ear",
         "HairSide", "HairTop", "Beard",
-        "BeardStrand", "HairSpike"
+        "BeardStrand", "HairSpike", "Brow", "Ponytail", "ChinBeard", "Topknot"
     ]
 
     if n in head_names:
@@ -559,7 +630,7 @@ func get_bone_for_part(part: MeshInstance3D) -> String:
         return "Neck"
 
     # Корпус
-    if n in ["Chest", "UpperChest", "ChestStrap"]:
+    if n in ["Chest", "UpperChest", "ChestStrap", "ChestStrap2", "Trap", "Pec", "Stud"]:
         return "Chest"
 
     if n in ["Abdomen", "AbdominalMuscle", "Scar"]:
@@ -568,20 +639,20 @@ func get_bone_for_part(part: MeshInstance3D) -> String:
     # Плечи и руки
     if n in ["Shoulder", "UpperArm", "LeftPauldron",
         "RightPauldron", "ShoulderPlate", "ShoulderSpike",
-        "Fur"]:
+        "Fur", "Bicep", "Tricep"]:
         return side + "UpperArm"
 
-    if n in ["Elbow", "Forearm", "WristArmor"]:
+    if n in ["Elbow", "Forearm", "WristArmor", "ForearmMuscle"]:
         return side + "Forearm"
 
-    if n in ["Hand", "Finger"]:
+    if n in ["Hand", "Finger", "ClubHandle", "ClubHead", "ClubSpike"]:
         return side + "Hand"
 
     # Ноги
-    if n in ["Hip", "Thigh"]:
+    if n in ["Hip", "Thigh", "Quad"]:
         return side + "Thigh"
 
-    if n in ["Knee", "LowerLeg", "KneeArmor", "ShinArmor"]:
+    if n in ["Knee", "LowerLeg", "KneeArmor", "ShinArmor", "CalfMuscle"]:
         return side + "Calf"
 
     if n == "Boot":
@@ -590,7 +661,7 @@ func get_bone_for_part(part: MeshInstance3D) -> String:
     # Пояс
     if n in ["Belt", "BeltPlate", "Skull",
         "SkullEye", "SkullTeeth", "FrontCloth",
-        "FurWaist"]:
+        "FurWaist", "FurStrand", "SkullHorn"]:
         return "Pelvis"
 
     if n == "ArmorRivet":
@@ -649,10 +720,13 @@ func attach_parts():
 # WALK ANIMATION
 # ==========================================
 
+
 func _process(delta):
 
     if skeleton == null:
         return
+
+    _time += delta
 
     var input_dir := Vector3.ZERO
 
@@ -666,81 +740,93 @@ func _process(delta):
         if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
             input_dir.x += 1.0
 
-    if not auto_walk and input_dir == Vector3.ZERO:
-        return
+    var target_intensity := 0.0
+    if move_amount >= 0.0:
+        target_intensity = clampf(move_amount, 0.0, 1.0)
+    elif input_dir != Vector3.ZERO:
+        target_intensity = 1.0
+    elif auto_walk:
+        target_intensity = 1.0
+
+    _intensity = lerpf(_intensity, target_intensity, minf(1.0, delta * 6.0))
+    var k: float = _intensity
 
     if input_dir != Vector3.ZERO:
         input_dir = input_dir.normalized()
         global_position += input_dir * walk_speed * delta
-        # The orc model faces -Z, so yaw the root to face the move direction.
         var target_yaw = atan2(-input_dir.x, -input_dir.z)
         rotation.y = lerp_angle(
             rotation.y, target_yaw, minf(1.0, 10.0 * delta)
         )
 
-    walk_time += delta * walk_speed
+    walk_time += delta * walk_speed * k
 
     var wave = sin(walk_time)
     var opposite = sin(walk_time + PI)
 
-    # Ноги
-    rotate_bone("LeftThigh", wave * walk_amplitude)
-    rotate_bone("RightThigh", opposite * walk_amplitude)
+    # Ноги: мах вокруг оси X (вперёд-назад), а не в стороны
+    rotate_bone("LeftThigh", wave * walk_amplitude * k)
+    rotate_bone("RightThigh", opposite * walk_amplitude * k)
 
-    # Колени
+    # Колени: сгибание голени назад в фазе проноса ноги
     rotate_bone(
         "LeftCalf",
-        maxf(0.0, -wave) * 0.65
+        -maxf(0.0, -wave) * 0.62 * k
     )
 
     rotate_bone(
         "RightCalf",
-        maxf(0.0, -opposite) * 0.65
+        -maxf(0.0, -opposite) * 0.62 * k
     )
 
-    # Ступни
+    # Ступни: компенсация бедра + отталкивание
     rotate_bone(
         "LeftFoot",
-        -wave * 0.12
+        (-wave * 0.22 - maxf(0.0, wave) * 0.18) * k
     )
 
     rotate_bone(
         "RightFoot",
-        -opposite * 0.12
+        (-opposite * 0.22 - maxf(0.0, opposite) * 0.18) * k
     )
 
-    # Руки идут в противофазе с ногами
+    # Руки в противофазе с ногами
     rotate_bone(
         "LeftUpperArm",
-        -wave * 0.22
+        -wave * 0.30 * k
     )
 
     rotate_bone(
         "RightUpperArm",
-        -opposite * 0.22
+        -opposite * 0.30 * k
     )
 
-    # Сгибание рук
+    # Локти: лёгкое постоянное сгибание вперёд + фазовое
     rotate_bone(
         "LeftForearm",
-        0.12 + maxf(0.0, wave) * 0.12
+        (0.22 + maxf(0.0, -wave) * 0.18) * k
     )
 
     rotate_bone(
         "RightForearm",
-        0.12 + maxf(0.0, opposite) * 0.12
+        (0.22 + maxf(0.0, opposite) * 0.16) * k
     )
 
-    # Корпус
-    rotate_bone(
-        "Spine",
-        sin(walk_time * 2.0) * 0.025
-    )
+    # Таз: покачивание вверх-вниз при ходьбе, в покое — дыхание
+    var bob: float = -absf(sin(walk_time)) * 0.07 * k \
+        + sin(_time * 1.8) * 0.012 * (1.0 - k)
+    skeleton.set_bone_pose_position(bones["Pelvis"], Vector3(0, bob, 0))
+    pose_bone("Pelvis", Vector3(0, -wave * 0.05 * k, wave * 0.045 * k))
 
-    # Голова
-    rotate_bone(
+    # Корпус: контр-разворот плеч; в покое — спокойное дыхание
+    var breath: float = sin(_time * 1.8) * 0.022 * (1.0 - k)
+    pose_bone("Spine", Vector3(breath, wave * 0.07 * k, -wave * 0.02 * k))
+    pose_bone("Chest", Vector3(breath * 0.7, wave * 0.03 * k, 0))
+
+    # Голова: стабилизация, взгляд вперёд
+    pose_bone(
         "Head",
-        sin(walk_time) * 0.025
+        Vector3(0.07 + breath * 0.5, -wave * 0.05 * k, -wave * 0.015 * k)
     )
 
 
@@ -750,5 +836,15 @@ func rotate_bone(bone_name: String, angle: float):
 
     skeleton.set_bone_pose_rotation(
         index,
-        Quaternion(Vector3.FORWARD, angle)
+        Quaternion(Vector3.RIGHT, angle)
+    )
+
+
+func pose_bone(bone_name: String, euler: Vector3):
+
+    var index = bones[bone_name]
+
+    skeleton.set_bone_pose_rotation(
+        index,
+        Quaternion(Basis.from_euler(euler))
     )

@@ -20,6 +20,7 @@ tonemap_mode = 2
 [node name="OrcPreview" type="Node3D"]
 script = ExtResource("1_orc")
 controllable = true
+auto_walk = false
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
 rotation = Vector3(-0.959931, 0.523599, 0)
