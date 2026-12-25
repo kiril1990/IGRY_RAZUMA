@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Игры разума — мобильный интерфейс (превью)</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; background: #14101f; color: #f3eefc;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; align-items: center; padding: 16px 12px 28px;
+  }
+  h1 { font-size: 17px; margin: 4px 0 2px; color: #f5d67b; font-weight: 700; }
+  .note { font-size: 13px; color: #b9b0d0; margin: 0 0 12px; text-align: center; max-width: 460px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+  .tabs button {
+    border: 1px solid #6b5a8f; background: #241b3d; color: #d9d0f2;
+    padding: 9px 16px; border-radius: 999px; font-size: 14px; cursor: pointer;
+  }
+  .tabs button.on { background: #7a2fa0; border-color: #f5d67b; color: #fff; }
+
+  /* ===== Телефон ===== */
+  .phone {
+    width: min(400px, 94vw); aspect-ratio: 9 / 19;
+    max-height: min(820px, 86vh);
+    border: 3px solid #3a3352; border-radius: 38px; overflow: hidden;
+    position: relative; background: #1b1030;
+    box-shadow: 0 18px 50px rgba(0,0,0,.55);
+  }
+  .screen { position: absolute; inset: 0; display: none; flex-direction: column; }
+  .screen.on { display: flex; }
+
+  /* ===== Экран выбора ===== */
+  #screen-setup { background: linear-gradient(180deg,#2a1450,#160a2e); padding: 14px 14px 14px; }
+  .game-title { text-align: center; color: #f5d67b; font-size: 24px; font-weight: 800; margin: 2px 0 10px; }
+  .cards { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px; }
+  .card { background: rgba(10,5,24,.72); border: 1px solid rgba(255,255,255,.14); border-radius: 16px; padding: 10px; }
+  .card .pname { color: #f5d67b; font-weight: 700; font-size: 16px; margin-bottom: 8px; }
+  .gender-row { display: flex; gap: 10px; margin-bottom: 10px; }
+  .gender-row button {
+    flex: 1; padding: 10px 0; border-radius: 12px; border: 1px solid #5b4285;
+    background: #7a2fa0; color: #fff; font-size: 15px; cursor: pointer;
+  }
+  .gender-row button.sel { background: #f0c94a; color: #241203; border-color: #f0c94a; font-weight: 700; }
+  .char-row { display: flex; gap: 10px; }
+  .char-btn {
+    flex: 1; border: 3px solid rgba(255,255,255,.12); border-radius: 14px; padding: 6px;
+    background: rgba(0,0,0,.25); color: #fff; cursor: pointer; text-align: center;
+  }
+  .char-btn.sel { border-color: #f5d67b; background: rgba(122,47,160,.45); }
+  .char-btn img { width: 100%; height: 104px; object-fit: cover; border-radius: 9px; display: block; }
+  .char-btn span { display: block; margin-top: 5px; font-size: 15px; }
+  .setup-btns { display: flex; gap: 10px; margin-top: 12px; }
+  .setup-btns button, .start-btn {
+    border-radius: 14px; border: 1px solid #8a5fc0; background: #7a2fa0; color: #fff;
+    font-size: 16px; padding: 14px 0; cursor: pointer;
+  }
+  .setup-btns button { flex: 1; }
+  .start-btn { width: 100%; margin-top: 10px; font-size: 20px; font-weight: 700; padding: 17px 0; }
+
+  /* Оверлеи настроек/правил/события */
+  .overlay {
+    position: absolute; inset: 0; background: rgba(5,2,12,.66); display: none;
+    align-items: center; justify-content: center; padding: 16px; z-index: 30;
+  }
+  .overlay.on { display: flex; }
+  .panel {
+    background: #21123d; border: 2px solid rgba(245,214,123,.8); border-radius: 18px;
+    padding: 18px; width: 100%; max-height: 92%; overflow-y: auto;
+  }
+  .panel h3 { margin: 0 0 12px; text-align: center; color: #f5d67b; font-size: 20px; }
+  .panel p { font-size: 14.5px; line-height: 1.45; margin: 0 0 12px; }
+  .count-row { display: flex; gap: 8px; margin-bottom: 14px; }
+  .count-row button {
+    flex: 1; padding: 12px 0; border-radius: 12px; border: 1px solid #8a5fc0;
+    background: #7a2fa0; color: #fff; font-size: 17px; cursor: pointer;
+  }
+  .count-row button.sel { background: #f0c94a; color: #241203; font-weight: 700; }
+  .panel label.flabel { display: block; font-size: 14px; color: #cfc4ea; margin-bottom: 6px; }
+  .panel input[type=text] {
+    width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #5b4285;
+    background: #160a2e; color: #fff; font-size: 16px; margin-bottom: 10px;
+  }
+  .wide-btn {
+    width: 100%; padding: 15px 0; border-radius: 14px; border: 1px solid #8a5fc0;
+    background: #7a2fa0; color: #fff; font-size: 17px; cursor: pointer; margin-top: 4px;
+  }
+  .wide-btn.gold { background: #f0c94a; color: #241203; font-weight: 700; border-color: #f0c94a; }
+
+  /* ===== Игровой экран ===== */
+  #screen-game {
+    background: linear-gradient(180deg,
+      #2a1550 0%, #2a1550 20%,
+      #2c7ea8 20%, #7fb6c9 38%,
+      #382f42 42%, #4a3d55 58%,
+      #7e93a8 62%, #93a5b5 78%,
+      #dcb26e 82%, #c9a055 100%);
+  }
+  .world { position: absolute; inset: 0; }
+  .pyramid {
+    position: absolute; left: 4%; bottom: 15%; width: 110px; height: 78px;
+    background: linear-gradient(135deg,#d9ae66,#a87c3e);
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+  .pyramid::after {
+    content: ""; position: absolute; left: 44%; bottom: 0; width: 14%; height: 42%;
+    background: #241608; border-radius: 6px 6px 0 0;
+  }
+  .stone {
+    position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+    border-radius: 50%; background: radial-gradient(circle at 35% 30%, #f4e7c3, #cbb27a);
+    border: 3px solid rgba(90,64,20,.7); color: #3a2705; font-size: 12px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .stone.task { border-color: #e03c3c; }
+  .stone.choice { border-color: #101018; }
+  .stone.trap { border-color: #2ea043; }
+  .stone.dest { box-shadow: 0 0 0 4px rgba(245,214,123,.9), 0 0 18px 8px rgba(245,214,123,.55); }
+  .token { position: absolute; width: 46px; margin: -52px 0 0 -23px; transition: left .55s ease, top .55s ease; z-index: 5; pointer-events: none; }
+  .token img { width: 100%; display: block; filter: drop-shadow(0 3px 4px rgba(0,0,0,.5)); }
+
+  .topbar {
+    position: absolute; top: 8px; left: 8px; right: 8px; z-index: 10;
+    display: flex; gap: 6px; background: rgba(8,4,18,.55); border: 1px solid rgba(255,255,255,.12);
+    border-radius: 14px; padding: 7px;
+  }
+  .chip {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px;
+    background: rgba(10,6,22,.75); border: 1px solid rgba(255,255,255,.16);
+    border-radius: 12px; padding: 5px 8px;
+  }
+  .chip.cur { background: rgba(122,47,160,.92); border: 2px solid #f5d67b; }
+  .chip img { width: 32px; height: 32px; object-fit: contain; }
+  .chip .nm { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip .ps { font-size: 11px; color: #c9c2dd; }
+  .chip.cur .ps { color: #f5d67b; }
+  .hintpill {
+    position: absolute; top: 74px; left: 14px; right: 14px; z-index: 10;
+    background: rgba(0,0,0,.5); border-radius: 12px; padding: 8px 10px;
+    font-size: 13.5px; text-align: center; min-height: 20px;
+  }
+  .bottombar {
+    position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 10;
+    background: rgba(8,4,18,.55); border: 1px solid rgba(255,255,255,.12);
+    border-radius: 16px; padding: 10px; display: flex; align-items: center; justify-content: center; gap: 14px;
+  }
+  .dice-face {
+    width: 64px; height: 64px; border-radius: 13px; background: #f5eedd;
+    border: 2px solid #2b1605; display: grid; grid-template-columns: repeat(3,1fr);
+    grid-template-rows: repeat(3,1fr); padding: 9px; flex: none;
+  }
+  .dice-face i { width: 11px; height: 11px; border-radius: 50%; background: #2b1605; place-self: center; visibility: hidden; }
+  .dice-face i.on { visibility: visible; }
+  .roll-btn {
+    min-width: 196px; padding: 19px 0; border-radius: 14px; border: 1px solid #a06fd0;
+    background: #7a2fa0; color: #fff; font-size: 19px; font-weight: 700; cursor: pointer;
+  }
+  .roll-btn:disabled { opacity: .45; cursor: default; }
+  .joy-zone {
+    position: absolute; left: 10px; bottom: 104px; z-index: 9; color: rgba(255,255,255,.75);
+    font-size: 12px; background: rgba(0,0,0,.3); padding: 5px 9px; border-radius: 999px;
+  }
+</style>
+</head>
+<body>
+  <h1>🎲 Игры разума — новый мобильный интерфейс</h1>
+  <p class="note">Интерактивный макет телефона: выберите персонажей, нажмите «Начать игру» и бросайте кубик — так будет выглядеть игра в APK.</p>
+  <div class="tabs">
+    <button id="tab-setup" class="on" onclick="showScreen('setup')">Выбор игроков</button>
+    <button id="tab-game" onclick="showScreen('game')">Игра</button>
+  </div>
+
+  <div class="phone">
+    <!-- Экран выбора -->
+    <div class="screen on" id="screen-setup">
+      <div class="game-title">🎲 Игры разума</div>
+      <div class="cards" id="cards"></div>
+      <div class="setup-btns">
+        <button onclick="openOv('ov-settings')">⚙ Настройки</button>
+        <button onclick="openOv('ov-rules')">📖 Правила</button>
+      </div>
+      <button class="start-btn" onclick="startGame()">▶ Начать игру</button>
+
+      <!-- Настройки -->
+      <div class="overlay" id="ov-settings">
+        <div class="panel">
+          <h3>⚙ Настройки</h3>
+          <label class="flabel">Количество игроков</label>
+          <div class="count-row" id="count-row">
+            <button data-n="2" class="sel" onclick="setCount(2)">2</button>
+            <button data-n="3" onclick="setCount(3)">3</button>
+            <button data-n="4" onclick="setCount(4)">4</button>
+          </div>
+          <label class="flabel">Имена игроков</label>
+          <div id="name-inputs"></div>
+          <button class="wide-btn gold" onclick="closeOv('ov-settings')">Готово</button>
+        </div>
+      </div>
+
+      <!-- Правила -->
+      <div class="overlay" id="ov-rules">
+        <div class="panel">
+          <h3>📖 Правила</h3>
+          <p>• Игроки ходят по очереди и бросают кубик кнопкой внизу экрана.<br>
+          • После броска нужно довести персонажа пешком до подсвеченного камня.<br>
+          • <b style="color:#ff7b7b">Красные</b> клетки — задания (каждая 5-я).<br>
+          • <b>Чёрные</b> клетки (8, 18, 28…) — выбор: пропустить ход или задание сейчас.<br>
+          • <b style="color:#7ddb8a">Зелёные</b> ловушки откатывают назад перед предыдущей клеткой с заданием.<br>
+          • Переброс за финиш отскакивает назад от клетки 150.</p>
+          <p>Все задания — только по согласию: любое можно пропустить или заменить. «Стоп» прекращает всё сразу.</p>
+          <button class="wide-btn gold" onclick="closeOv('ov-rules')">Понятно</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Игровой экран -->
+    <div class="screen" id="screen-game">
+      <div class="world" id="world">
+        <div class="pyramid"></div>
+      </div>
+      <div class="topbar" id="topbar"></div>
+      <div class="hintpill" id="hint">Ход игрока — кубик внизу</div>
+      <div class="joy-zone">🕹 джойстик слева</div>
+      <div class="bottombar">
+        <div class="dice-face" id="dice-face"></div>
+        <button class="roll-btn" id="roll-btn" onclick="rollDice()">Бросить кубик</button>
+      </div>
+
+      <!-- Событие -->
+      <div class="overlay" id="ov-event">
+        <div class="panel">
+          <h3 id="ev-title">📜 Задание</h3>
+          <p id="ev-text"></p>
+          <div id="ev-buttons"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const CHARS = {
+    male:   [{id:'ork', name:'Орк'}, {id:'elf', name:'Эльф'}],
+    female: [{id:'mermaid', name:'Русалка'}, {id:'fairy', name:'Фея'}]
+  };
+  const players = [
+    {name:'', gender:'male',   char:'ork'},
+    {name:'', gender:'female', char:'mermaid'},
+    {name:'', gender:'male',   char:'elf'},
+    {name:'', gender:'female', char:'fairy'},
+  ];
+  let playerCount = 2, current = 0, busy = false;
+  const dispName = i => players[i].name.trim() || ('Игрок ' + (i+1));
+  const $ = id => document.getElementById(id);
+
+  // --- Карточки выбора ---
+  function renderCards() {
+    const box = $('cards'); box.innerHTML = '';
+    for (let i = 0; i < playerCount; i++) {
+      const p = players[i];
+      const card = document.createElement('div'); card.className = 'card';
+      card.innerHTML = `<div class="pname">${dispName(i)}</div>
+        <div class="gender-row">
+          <button class="${p.gender==='male'?'sel':''}" onclick="setGender(${i},'male')">Парень</button>
+          <button class="${p.gender==='female'?'sel':''}" onclick="setGender(${i},'female')">Девушка</button>
+        </div>
+        <div class="char-row">${CHARS[p.gender].map(c =>
+          `<button class="char-btn ${p.char===c.id?'sel':''}" onclick="setChar(${i},'${c.id}')">
+             <img src="images/characters/${c.id}.jpg" alt="${c.name}"><span>${c.name}</span>
+           </button>`).join('')}
+        </div>`;
+      box.appendChild(card);
+    }
+  }
+  function setGender(i, g) { players[i].gender = g; players[i].char = CHARS[g][0].id; renderCards(); }
+  function setChar(i, id) { players[i].char = id; renderCards(); }
+
+  // --- Настройки ---
+  function renderNameInputs() {
+    const box = $('name-inputs'); box.innerHTML = '';
+    for (let i = 0; i < playerCount; i++) {
+      const inp = document.createElement('input');
+      inp.type = 'text'; inp.placeholder = 'Игрок ' + (i+1); inp.value = players[i].name;
+      inp.oninput = () => { players[i].name = inp.value; renderCards(); };
+      box.appendChild(inp);
+    }
+  }
+  function setCount(n) {
+    playerCount = n;
+    document.querySelectorAll('#count-row button').forEach(b => b.classList.toggle('sel', +b.dataset.n === n));
+    renderNameInputs(); renderCards();
+  }
+  function openOv(id) { $(id).classList.add('on'); }
+  function closeOv(id) { $(id).classList.remove('on'); if (id === 'ov-settings') renderCards(); }
+
+  // --- Экраны ---
+  function showScreen(w) {
+    $('screen-setup').classList.toggle('on', w === 'setup');
+    $('screen-game').classList.toggle('on', w === 'game');
+    $('tab-setup').classList.toggle('on', w === 'setup');
+    $('tab-game').classList.toggle('on', w === 'game');
+    if (w === 'game') renderChips();
+  }
+  function startGame() { showScreen('game'); $('hint').textContent = 'Ход игрока ' + dispName(current) + ' — бросайте кубик'; }
+
+  // --- Игровой мир (камни 1–30, как у старта) ---
+  const stoneXY = [];
+  (function buildStones() {
+    const cols = [12, 28, 44, 60, 76, 90];
+    for (let r = 0; r < 5; r++) {
+      const y = 88 - r * 17;
+      const xs = (r % 2) ? [...cols].reverse() : cols;
+      xs.forEach(x => stoneXY.push([x, y]));
+    }
+    const world = $('world');
+    stoneXY.forEach(([x, y], idx) => {
+      const n = idx + 1;
+      const el = document.createElement('div');
+      el.className = 'stone' + (n % 5 === 0 ? ' task' : '') + (n % 10 === 8 ? ' choice' : '') + (n === 13 ? ' trap' : '');
+      el.style.left = x + '%'; el.style.top = y + '%'; el.textContent = n; el.id = 'stone-' + n;
+      world.appendChild(el);
+    });
+  })();
+  function stonePos(n) { const [x, y] = stoneXY[Math.min(n, 30) - 1]; return [x, y]; }
+
+  function renderChips() {
+    const bar = $('topbar'); bar.innerHTML = '';
+    for (let i = 0; i < playerCount; i++) {
+      const p = players[i];
+      const chip = document.createElement('div');
+      chip.className = 'chip' + (i === current ? ' cur' : '');
+      chip.innerHTML = `<img src="images/characters/${p.char}-cutout.png" alt="">
+        <div style="min-width:0"><div class="nm">${dispName(i)}</div>
+        <div class="ps">${p.pos ? 'клетка ' + p.pos : 'старт'}</div></div>`;
+      bar.appendChild(chip);
+    }
+    renderTokens();
+  }
+  function renderTokens() {
+    document.querySelectorAll('.token').forEach(t => t.remove());
+    for (let i = 0; i < playerCount; i++) {
+      const p = players[i];
+      const [x, y] = stonePos(Math.max(1, p.pos || 1));
+      const t = document.createElement('div'); t.className = 'token';
+      t.style.left = (x + (i % 2 ? 3.5 : -3.5)) + '%'; t.style.top = y + '%';
+      t.innerHTML = `<img src="images/characters/${p.char}-cutout.png" alt="">`;
+      $('world').appendChild(t);
+    }
+  }
+
+  // --- Кубик ---
+  const DOTS = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+  (function buildDice() {
+    const f = $('dice-face');
+    for (let i = 0; i < 9; i++) f.appendChild(document.createElement('i'));
+  })();
+  function setFace(v) {
+    [...$('dice-face').children].forEach((d, i) => d.classList.toggle('on', (DOTS[v] || []).includes(i)));
+  }
+  function rollWeighted() {
+    const w = [10, 28, 28, 16, 10, 8]; let r = Math.random() * 100, acc = 0;
+    for (let i = 0; i < 6; i++) { acc += w[i]; if (r < acc) return i + 1; }
+    return 3;
+  }
+  function rollDice() {
+    if (busy) return; busy = true;
+    const btn = $('roll-btn'); btn.disabled = true;
+    let ticks = 0;
+    const iv = setInterval(() => { setFace(1 + Math.floor(Math.random() * 6)); if (++ticks > 6) clearInterval(iv); }, 70);
+    const roll = rollWeighted();
+    setTimeout(() => {
+      clearInterval(iv); setFace(roll);
+      const p = players[current];
+      let dest = p.pos + roll; if (dest > 150) dest = 300 - dest;
+      document.querySelectorAll('.stone.dest').forEach(s => s.classList.remove('dest'));
+      const st = $('stone-' + Math.min(dest, 30)); if (st) st.classList.add('dest');
+      $('hint').textContent = 'Выпало ' + roll + ' · камень ' + dest + ' — персонаж идёт пешком…';
+      setTimeout(() => {
+        p.pos = dest; renderChips();
+        if (dest % 10 === 8 && dest !== 150) showEvent('choice', dest);
+        else if (dest % 5 === 0 && dest !== 150) showEvent('task', dest);
+        else if (dest === 13) showEvent('trap', dest);
+        else finishTurn();
+      }, 650);
+    }, 480);
+  }
+  function showEvent(kind, dest) {
+    const titles = {task:'📜 Задание · клетка ' + dest, choice:'🎭 Выбор · клетка ' + dest, trap:'🪤 Ловушка · клетка ' + dest};
+    const texts = {
+      task:'Выполнить маленькое задание по согласию — или пропустить, это нормально. «Стоп» — сразу стоп.',
+      choice:'Пропустить следующий ход — или выполнить задание прямо сейчас?',
+      trap:'Идите назад на 2–3 клетки раньше предыдущей клетки с заданием.'
+    };
+    $('ev-title').textContent = titles[kind];
+    $('ev-text').textContent = texts[kind];
+    const box = $('ev-buttons'); box.innerHTML = '';
+    const mk = (label, gold) => {
+      const b = document.createElement('button'); b.className = 'wide-btn' + (gold ? ' gold' : '');
+      b.textContent = label; b.onclick = () => { closeOv('ov-event'); finishTurn(); }; box.appendChild(b);
+    };
+    if (kind === 'choice') { mk('Задание сейчас', true); mk('Пропустить ход'); }
+    else if (kind === 'trap') mk('Идти назад', true);
+    else { mk('Выполнено', true); mk('Пропустить'); }
+    openOv('ov-event');
+  }
+  function finishTurn() {
+    busy = false;
+    current = (current + 1) % playerCount;
+    renderChips();
+    $('roll-btn').disabled = false;
+    $('hint').textContent = 'Ход игрока ' + dispName(current) + ' — бросайте кубик';
+  }
+
+  renderCards(); renderNameInputs();
+</script>
+</body>
+</html>
