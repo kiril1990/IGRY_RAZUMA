@@ -32,10 +32,20 @@ jobs:
           sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools" || true
           sdkmanager --list_installed | head -30 || true
 
-      - uses: chickensoft-games/setup-godot@v2
-        with:
-          version: 4.3-stable
-          include-templates: true
+      - name: Install Godot editor and export templates
+        env:
+          GODOT_VERSION: 4.3-stable
+        run: |
+          mkdir -p "$RUNNER_TEMP/godot" "$RUNNER_TEMP/bin" "$HOME/.local/share/godot/export_templates/4.3.stable"
+          cd "$RUNNER_TEMP/godot"
+          curl -sSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" -o godot.zip
+          unzip -q godot.zip
+          ln -s "$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}_linux.x86_64" "$RUNNER_TEMP/bin/godot"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          curl -sSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz" -o templates.tpz
+          unzip -q templates.tpz
+          mv templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          godot --version
 
       - name: Import project
         working-directory: godot
