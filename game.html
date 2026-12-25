@@ -2104,9 +2104,9 @@ function drawWaterSurface(ctx, vr, t) {
   const top = ZONE_TOP(3) - 30, L = vr.l - 60, R = vr.l + vr.w + 60;
   if (vr.t > shoreYAt(Math.max(L, Math.min(R, vr.l + vr.w / 2))) + 80 || vr.t + vr.h < top) return;
   const g = ctx.createLinearGradient(0, top, 0, top + ZONE_H * .72);
-  g.addColorStop(0, "rgba(10,72,122,.44)");
-  g.addColorStop(.55, "rgba(22,110,165,.30)");
-  g.addColorStop(1, "rgba(46,160,195,.20)");
+  g.addColorStop(0, "rgba(8,66,118,.58)");
+  g.addColorStop(.55, "rgba(18,102,160,.46)");
+  g.addColorStop(1, "rgba(40,150,190,.34)");
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.moveTo(L, top);
@@ -2123,7 +2123,7 @@ function drawWaterSurface(ctx, vr, t) {
       const h = hash2(x, row * 13);
       const y = yBase + Math.sin(x * .05 + t * 2 + row) * 3;
       if (y > shoreYAt(x) - 14) continue;
-      ctx.strokeStyle = `rgba(220,250,255,${.16 + h * .14})`;
+      ctx.strokeStyle = `rgba(220,250,255,${.24 + h * .18})`;
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.quadraticCurveTo(x + 14, y - 7 - Math.sin(t * 2.4 + x * .04) * 2, x + 28, y);
@@ -4232,16 +4232,23 @@ function drawHeroSwim(ctx, p, t, cid, SKIN, seed, phase, mv) {
   /* Водяная плёнка поверх подводной части + пена и круги */
   const waveTop = wx2 => -45 + Math.sin(wx2 * .28 + swimT * 3) * 2.2;
   ctx.beginPath();
-  ctx.moveTo(-54, waveTop(-54));
-  for (let x = -54; x <= 54; x += 6) ctx.lineTo(x, waveTop(x));
-  ctx.lineTo(54, 18); ctx.lineTo(-54, 18);
+  ctx.moveTo(-64, waveTop(-64));
+  for (let x = -64; x <= 64; x += 6) ctx.lineTo(x, waveTop(x));
+  ctx.lineTo(70, -28 + Math.sin(swimT * 3) * 2);
+  ctx.lineTo(62, -8);
+  ctx.lineTo(70, 10);
+  ctx.lineTo(60, 18);
+  ctx.lineTo(-60, 18);
+  ctx.lineTo(-70, 10);
+  ctx.lineTo(-62, -8);
+  ctx.lineTo(-70, -28 + Math.cos(swimT * 3) * 2);
   ctx.closePath();
-  const wg = linGrad(ctx, 0, -46, 0, 18, [[0, "rgba(70,160,215,.36)"], [1, "rgba(14,70,130,.62)"]]);
+  const wg = linGrad(ctx, 0, -46, 0, 18, [[0, "rgba(70,160,215,.30)"], [1, "rgba(14,70,130,.55)"]]);
   ctx.fillStyle = wg; ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(-54, waveTop(-54));
-  for (let x = -54; x <= 54; x += 6) ctx.lineTo(x, waveTop(x));
+  ctx.moveTo(-64, waveTop(-64));
+  for (let x = -64; x <= 64; x += 6) ctx.lineTo(x, waveTop(x));
   ctx.stroke();
   for (let k = 0; k < 2; k++) {
     const rr = (((t * 16 + seed * 9 + k * 11) % 26) + 26) % 26;
@@ -5552,6 +5559,7 @@ function worldFrame(tms) {
   drawGround(ctx, vr);
   drawPath(ctx, vr);
   drawGroundDetails(ctx, vr);
+  drawWaterSurface(ctx, vr, t);
   drawCloudShadows(ctx, vr);
 
   const items = [];
@@ -5575,7 +5583,6 @@ function worldFrame(tms) {
   items.sort((a, b) => a.y - b.y);
   for (const it of items) it.fn();
 
-  drawWaterSurface(ctx, vr, t);
   drawSkyBirds(ctx, vr, t);
   drawWorldParticles(ctx, t);
   ctx.restore();
