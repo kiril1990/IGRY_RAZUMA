@@ -8,7 +8,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $ProjectDir = $PSScriptRoot
-$OutApk = Join-Path $ProjectDir "builds\igra-razuma.apk"
+$OutApk = Join-Path $ProjectDir "builds\igra-razuma-debug.apk"
 
 function Find-Godot {
     if ($GodotPath -and (Test-Path $GodotPath)) { return $GodotPath }
@@ -51,7 +51,7 @@ if (-not (Get-Command java -ErrorAction SilentlyContinue)) {
 
 New-Item -ItemType Directory -Force -Path (Split-Path $OutApk) | Out-Null
 Write-Host "Exporting Android APK..."
-& $godot --headless --path $ProjectDir --export-release "Android" $OutApk
+& $godot --headless --path $ProjectDir --export-debug "Android" $OutApk
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Export FAILED (exit $LASTEXITCODE)." -ForegroundColor Red
     Write-Host "Common causes:"

@@ -43,14 +43,14 @@
 Орк будет идти на месте, а клавишами **WASD / стрелки** им можно ходить по земле.
 В самой игре (2D-мир) орк пока не используется — сцена выше это отдельное демо.
 
-## Готовый APK из GitHub Actions (скачать без установки ничего)
+## Готовый debug-APK из GitHub Actions (скачать без установки ничего)
 
-Каждое изменение в папке `godot/` автоматически собирает APK в облаке GitHub:
+Каждое изменение в папке `godot/` автоматически собирает **debug APK для тестов** в облаке GitHub (релиз пока не собираем):
 
 1. Открой вкладку **Actions** репозитория: https://github.com/kiril1990/IGRY_RAZUMA/actions
 2. Выбери последний успешный запуск **Build Android APK** (зелёная галочка).
-3. Внизу страницы, в секции **Artifacts**, скачай **`igra-razuma-apk`** — это zip-архив.
-4. Распакуй его — внутри файл **`igra-razuma.apk`** (~48 МБ).
+3. Внизу страницы, в секции **Artifacts**, скачай **`igra-razuma-apk-debug`** — это zip-архив.
+4. Распакуй его — внутри файл **`igra-razuma-debug.apk`** (~48 МБ).
 
 Дальше этот APK можно поставить на телефон или эмулятор (см. разделы ниже).
 Ручной запуск сборки: на странице Actions кнопка **Run workflow**.
@@ -78,7 +78,7 @@
 Сборка:
 
 7. Двойной клик по `build-apk.bat` в этой папке — скрипт найдёт Godot и
-   соберёт APK в `godot/builds/igra-razuma.apk`.
+   соберёт APK в `godot/builds/igra-razuma-debug.apk`.
    (Или вручную: Project -> Export -> Android -> Export Project.)
 
 ## Эмулятор (Android Virtual Device)
@@ -87,7 +87,7 @@
    любой телефон (Pixel), образ с API 33/34, Google APIs.
 2. Запустить эмулятор кнопкой Play.
 3. В Godot кнопка **Remote Deploy** (иконка телефона вверху) или
-   `adb install builds\igra-razuma.apk` — игра встанет на эмулятор.
+   `adb install builds\igra-razuma-debug.apk` — игра встанет на эмулятор.
 
 ## Телефон без эмулятора (быстрее)
 
