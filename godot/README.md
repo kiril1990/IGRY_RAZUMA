@@ -22,15 +22,47 @@
    «Import»/«Open project».
 2. Нажать F5 — игра запустится в окне редактора.
 
-## Как собрать APK
+## Сборка APK на Windows (пошагово)
 
-1. Установить **Java JDK 17** и **Android SDK** (через Android Studio или
-   отдельно), в Godot: Editor → Editor Settings → Android → указать пути к
-   SDK и JDK, установить шаблоны экспорта (Template → Download and Install).
-2. Project → Export → Android → Export Project → получится
-   `builds/igra-razuma.apk`.
-3. Передать APK на телефон и установить (разрешить установку из неизвестных
-   источников для первого раза).
+Один раз установить:
+
+1. **Godot 4.3+** — с godotengine.org (zip-архив, распаковать в любое место,
+   установка не нужна).
+2. **JDK 17** — с adoptium.net (Temurin 17, установщик «msi»).
+3. **Android Studio** — с developer.android.com (вместе с ним встанет
+   Android SDK). При первом запуске Android Studio согласиться установить
+   SDK Platform и Build-Tools.
+
+Настройка в Godot (один раз):
+
+4. Открыть папку `godot/` в Godot (File -> Open Project / Import: указать
+   папку, проект подхватится).
+5. **Editor -> Editor Settings -> Android**: указать пути:
+   - Android SDK Path — обычно `C:\Users\<имя>\AppData\Local\Android\Sdk`
+   - Java SDK Path — путь к JDK 17, напр. `C:\Program Files\Eclipse Adoptium\jdk-17...`
+6. **Editor -> Manage Templates -> Download and Install** (шаблоны экспорта).
+
+Сборка:
+
+7. Двойной клик по `build-apk.bat` в этой папке — скрипт найдёт Godot и
+   соберёт APK в `godot/builds/igra-razuma.apk`.
+   (Или вручную: Project -> Export -> Android -> Export Project.)
+
+## Эмулятор (Android Virtual Device)
+
+1. В Android Studio: **Tools -> Device Manager -> Create device** —
+   любой телефон (Pixel), образ с API 33/34, Google APIs.
+2. Запустить эмулятор кнопкой Play.
+3. В Godot кнопка **Remote Deploy** (иконка телефона вверху) или
+   `adb install builds\igra-razuma.apk` — игра встанет на эмулятор.
+
+## Телефон без эмулятора (быстрее)
+
+Включить на телефоне «Отладку по USB» (Настройки -> Для разработчиков),
+подключить к компьютеру. Godot сам увидит устройство: кнопка та же —
+Remote Deploy наведёт игру прямо на телефон по Wi-Fi/USB. Приложение
+«Godot Remote Debug» из Google Play для этого не обязателен, если собран
+полный APK через build-apk.bat.
 
 ## Отладка на телефоне
 
