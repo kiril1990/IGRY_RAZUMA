@@ -439,42 +439,41 @@ func _clouds(top_y: float, height: float, col: Color, count: int, seedv: float, 
 
 func _paint_desert(t: float) -> void:
 	var top: float = zone_top(0)
-	_vgrad(Rect2(0, top, WORLD_W, 300), Color("#6b4a7a"), Color("#f7b955"))
-	_sun_glow(Vector2(1720, top + 150), 40.0)
-	_clouds(top + 30.0, 150.0, Color(1.0, 0.62, 0.45, 0.30), 7, 101.0, t, 7.0)
-	_peak_range(top + 330, 70.0, 170.0, 77.0, Color(0.48, 0.36, 0.5, 0.85))
-	_vgrad(Rect2(0, top + 260, WORLD_W, ZONE_H - 260), Color("#eebd7d"), Color("#d09a52"))
-	_wave_fill(top + 310, 22.0, 1100.0, 0.7, top + 450, Color("#f2cd8d"))
-	_wave_fill(top + 450, 30.0, 900.0, 2.1, top + 620, Color("#eab96d"))
-	_wave_fill(top + 620, 34.0, 800.0, 4.0, top + ZONE_H, Color("#dda558"))
+	_vgrad(Rect2(0, top, WORLD_W, ZONE_H), Color("#dfae6e"), Color("#c98f4c"))
+	_wave_fill(top + 150, 26.0, 1000.0, 0.7, top + 330, Color("#eebd7d"))
+	_wave_fill(top + 330, 30.0, 900.0, 2.1, top + 540, Color("#e3aa5e"))
+	_wave_fill(top + 540, 34.0, 800.0, 4.0, top + 760, Color("#d69c52"))
+	_wave_fill(top + 760, 30.0, 850.0, 5.3, top + ZONE_H, Color("#c98f4c"))
 	for i in range(36):
 		var h1: float = _hash01(500.0 + float(i) * 4.3)
 		var h2: float = _hash01(520.0 + float(i) * 8.1)
 		var h3: float = _hash01(540.0 + float(i) * 2.9)
 		var gcol: Color = Color(0.72, 0.5, 0.26, 0.10) if i % 2 == 0 else Color(1, 0.9, 0.65, 0.08)
-		_ellipse(Vector2(h1 * WORLD_W, top + 360.0 + h2 * 620.0), 30.0 + h3 * 70.0, 8.0 + h3 * 14.0, gcol)
+		_ellipse(Vector2(h1 * WORLD_W, top + 120.0 + h2 * 860.0), 30.0 + h3 * 70.0, 8.0 + h3 * 14.0, gcol)
 	_ellipse(Vector2(1180, top + 640), 470.0, 108.0, Color("#2e8fa3"))
 	_ellipse(Vector2(1120, top + 622), 360.0, 76.0, Color(0.4, 0.75, 0.8, 0.8))
 
 
 func _paint_mountains(t: float) -> void:
 	var top: float = zone_top(1)
-	_vgrad(Rect2(0, top, WORLD_W, 300), Color("#4a3566"), Color("#f08a7a"))
-	_sun_glow(Vector2(430, top + 185), 30.0)
-	_clouds(top + 25.0, 130.0, Color(1.0, 0.66, 0.62, 0.32), 7, 201.0, t, 5.0)
-	_peak_range(top + 340, 130.0, 270.0, 177.0, Color("#7a7fb0"))
+	_vgrad(Rect2(0, top, WORLD_W, ZONE_H), Color("#7d7fa3"), Color("#46455f"))
 	for i in range(9):
 		var h1: float = _hash01(300.0 + float(i) * 5.1)
 		var h2: float = _hash01(310.0 + float(i) * 9.3)
 		var h3: float = _hash01(320.0 + float(i) * 2.7)
 		var px: float = -100.0 + h1 * (WORLD_W + 200.0)
-		var apex_y: float = top + 30.0 + h2 * 150.0
+		var apex_y: float = top + 40.0 + h2 * 150.0
 		var half_w: float = 170.0 + h3 * 240.0
-		var base_y: float = top + 370.0
+		var base_y: float = top + 430.0
 		_poly([Vector2(px - half_w, base_y), Vector2(px, apex_y), Vector2(px + half_w, base_y)], Color("#4e587f"))
 		var cap_h: float = (base_y - apex_y) * 0.36
 		_poly([Vector2(px - half_w * 0.36, apex_y + cap_h), Vector2(px, apex_y), Vector2(px + half_w * 0.36, apex_y + cap_h)], Color(0.95, 0.97, 1.0, 0.95))
-	_vgrad(Rect2(0, top + 320, WORLD_W, ZONE_H - 320), Color("#7d7fa3"), Color("#46455f"))
+	_peak_range(top + 560, 60.0, 150.0, 177.0, Color(0.36, 0.38, 0.55, 0.9))
+	for i in range(12):
+		var h1c: float = _hash01(640.0 + float(i) * 6.3)
+		var h2c: float = _hash01(660.0 + float(i) * 4.1)
+		var h3c: float = _hash01(680.0 + float(i) * 3.3)
+		_ellipse(Vector2(h1c * WORLD_W, top + 480.0 + h2c * 480.0), 30.0 + h3c * 70.0, 8.0 + h3c * 14.0, Color(0.95, 0.96, 1.0, 0.14))
 	for i in range(30):
 		var h1b: float = _hash01(600.0 + float(i) * 4.7)
 		var h2b: float = _hash01(620.0 + float(i) * 8.3)
@@ -508,20 +507,9 @@ func _paint_cave(t: float) -> void:
 
 func _paint_sea(t: float) -> void:
 	var top: float = zone_top(3)
-	_vgrad(Rect2(0, top, WORLD_W, 330), Color("#4a6fb5"), Color("#ffb35c"))
-	_sun_glow(Vector2(1900, top + 205), 38.0)
-	_clouds(top + 30.0, 150.0, Color(1.0, 0.7, 0.5, 0.30), 7, 401.0, t, 6.0)
-	_peak_range(top + 335, 25.0, 80.0, 477.0, Color(0.48, 0.42, 0.56, 0.9))
-	var sea_pts := PackedVector2Array()
-	sea_pts.append(Vector2(-40, top + 330))
-	sea_pts.append(Vector2(WORLD_W + 40.0, top + 330))
-	var xs: float = WORLD_W + 40.0
-	while xs >= -40.0:
-		sea_pts.append(Vector2(xs, shore_y(xs)))
-		xs -= 60.0
-	draw_colored_polygon(sea_pts, Color("#1893ad"))
-	for i in range(14):
-		var wy: float = top + 365.0 + float(i) * 26.0
+	_vgrad(Rect2(0, top, WORLD_W, ZONE_H), Color("#2a7fa8"), Color("#1893ad"))
+	for i in range(16):
+		var wy: float = top + 45.0 + float(i) * 30.0
 		for j in range(6):
 			var h1: float = _hash01(900.0 + float(i) * 13.0 + float(j) * 3.7)
 			var wx: float = -40.0 + h1 * (WORLD_W + 80.0) + fposmod(t * 14.0, 240.0)
@@ -529,7 +517,7 @@ func _paint_sea(t: float) -> void:
 				wx -= WORLD_W + 80.0
 			_thick_line(Vector2(wx, wy + sin(wx * 0.02 + t * 1.5) * 3.0), Vector2(wx + 70.0, wy + sin((wx + 70.0) * 0.02 + t * 1.5) * 3.0), 2.2, Color(1, 1, 1, 0.20))
 	var shore_lim: float = shore_y(1900.0) - 14.0
-	var ry: float = top + 350.0
+	var ry: float = top + 45.0
 	var ri: int = 0
 	while ry < shore_lim:
 		var rh: float = _hash01(950.0 + float(ri) * 4.1)
@@ -635,7 +623,7 @@ func _draw_zone_seams(t: float) -> void:
 	# Плюс дрейфующая дымка тумана.
 	var band: float = 340.0
 	var strips: int = 18
-	var lower_cols: Array[Color] = [Color("#6b4a7a"), Color("#4a3566"), Color("#241a2e"), Color("#4a6fb5")]
+	var lower_cols: Array[Color] = [Color("#dfae6e"), Color("#7d7fa3"), Color("#241a2e"), Color("#2a7fa8")]
 	var upper_cols: Array[Color] = [Color("#46455f"), Color("#3d2c4a"), Color("#ecc98f"), Color("#32135c")]
 	for zi in range(4):
 		var seam_y: float = zone_top(zi)
@@ -827,7 +815,7 @@ func _build_scenery() -> void:
 	props.clear()
 	creatures.clear()
 	solid_circles.clear()
-	_add_prop("cabin", Vector2(430, zone_top(1) + 625), 1.05, 0.0, srng)
+	_add_prop("cabin", Vector2(1580, zone_top(1) + 700), 1.05, 0.0, srng)
 	_add_prop("hut", Vector2(2254, shore_y(2254) + 304), 1.0, 0.0, srng)
 	_add_prop("sailboat", Vector2(1520, shore_y(1520) - 320), 1.1, 0.0, srng)
 	_add_prop("island", Vector2(430, zone_top(4) + 330), 0.95, 0.0, srng)
@@ -901,9 +889,61 @@ func _random_home(ctype: String, zi: int, srng: RandomNumberGenerator) -> Vector
 			if pos.distance_to(st) < 120.0:
 				ok = false
 				break
+		if ok and ctype != "fish" and _in_water(ctype, pos):
+			ok = false
 		if ok:
 			return pos
-	return Vector2(1200, zone_top(zi) + ZONE_H * 0.5)
+	return _push_out_of_water(ctype, Vector2(1200, zone_top(zi) + ZONE_H * 0.5))
+
+
+func _water_ellipses() -> Array:
+	return [
+		[Vector2(1180, zone_top(0) + 640), 470.0, 108.0],
+		[Vector2(560, zone_top(1) + 640), 370.0, 92.0],
+		[Vector2(1200, zone_top(2) + 680), 630.0, 175.0],
+	]
+
+
+func _is_flyer(ctype: String) -> bool:
+	return ctype == "bat" or ctype == "gull" or ctype == "wisp"
+
+
+func _in_water(ctype: String, p: Vector2) -> bool:
+	if ctype == "fish" or _is_flyer(ctype):
+		return false
+	for e in _water_ellipses():
+		var c: Vector2 = e[0]
+		var rx: float = float(e[1]) + 26.0
+		var ry: float = float(e[2]) + 22.0
+		var dx: float = (p.x - c.x) / rx
+		var dy: float = (p.y - c.y) / ry
+		if dx * dx + dy * dy < 1.0:
+			return true
+	if p.y > zone_top(3) - 10.0 and p.y < zone_top(3) + ZONE_H + 10.0:
+		if p.y < shore_y(p.x) + 16.0:
+			return true
+	return false
+
+
+func _push_out_of_water(ctype: String, p: Vector2) -> Vector2:
+	if ctype == "fish" or _is_flyer(ctype):
+		return p
+	var out: Vector2 = p
+	for e in _water_ellipses():
+		var c: Vector2 = e[0]
+		var rx: float = float(e[1]) + 26.0
+		var ry: float = float(e[2]) + 22.0
+		var dx: float = (out.x - c.x) / rx
+		var dy: float = (out.y - c.y) / ry
+		var d2: float = dx * dx + dy * dy
+		if d2 < 1.0:
+			var f: float = 1.06 / sqrt(maxf(d2, 0.0001))
+			out = Vector2(c.x + dx * rx * f, c.y + dy * ry * f)
+	if out.y > zone_top(3) - 10.0 and out.y < zone_top(3) + ZONE_H + 10.0:
+		var sy: float = shore_y(out.x) + 24.0
+		if out.y < sy:
+			out.y = sy
+	return out
 
 
 func _clamp_creature_target(ctype: String, zi: int, target: Vector2) -> Vector2:
@@ -912,6 +952,10 @@ func _clamp_creature_target(ctype: String, zi: int, target: Vector2) -> Vector2:
 	if ctype == "fish":
 		t.y = clampf(t.y, zone_top(3) + 50.0, shore_y(t.x) - 40.0)
 	else:
+		t.y = clampf(t.y, zone_top(zi) + 50.0, zone_top(zi) + ZONE_H - 50.0)
+	if ctype != "fish":
+		t = _push_out_of_water(ctype, t)
+		t.x = clampf(t.x, 50.0, WORLD_W - 50.0)
 		t.y = clampf(t.y, zone_top(zi) + 50.0, zone_top(zi) + ZONE_H - 50.0)
 	return t
 
@@ -949,12 +993,18 @@ func _update_creatures(delta: float) -> void:
 				target = _clamp_creature_target(ctype, zi, home + Vector2(cos(ang), sin(ang)) * rad)
 			else:
 				var step: Vector2 = to / dist * speed * delta
+				var moved: bool = false
 				var nx: float = pos.x + step.x
-				if not _collides(nx, pos.y):
+				if not _collides(nx, pos.y) and not _in_water(ctype, Vector2(nx, pos.y)):
 					pos.x = nx
+					moved = true
 				var ny: float = pos.y + step.y
-				if not _collides(pos.x, ny):
+				if not _collides(pos.x, ny) and not _in_water(ctype, Vector2(pos.x, ny)):
 					pos.y = ny
+					moved = true
+				if not moved:
+					wait = rng.randf_range(0.1, 0.6)
+					target = _clamp_creature_target(ctype, zi, home)
 				if absf(step.x) > 0.001:
 					dirx = 1.0 if step.x > 0.0 else -1.0
 				phase += delta * speed * 0.085
@@ -1238,9 +1288,12 @@ func _draw_creature(cr, t: float) -> void:
 			var sh: Vector2 = _mirr(Vector2(24, topy), base, dirx)
 			_thick_line(hip, sh, 24.0, Color(0.8, 0.62, 0.38))
 			_ellipse(base + Vector2(0, topy - 10), 20.0, 13.0, Color(0.85, 0.68, 0.44))
-			var neck_base: Vector2 = _mirr(Vector2(30, topy - 8), base, dirx)
-			var neck_top: Vector2 = _mirr(Vector2(44, topy - 34), base, dirx)
-			_thick_line(neck_base, neck_top, 13.0, Color(0.8, 0.62, 0.38))
+			_ellipse(_mirr(Vector2(23, topy + 1), base, dirx), 13.0, 15.0, Color(0.8, 0.62, 0.38))
+			var neck_base: Vector2 = _mirr(Vector2(22, topy - 3), base, dirx)
+			var neck_mid: Vector2 = _mirr(Vector2(34, topy - 19), base, dirx)
+			var neck_top: Vector2 = _mirr(Vector2(44, topy - 33), base, dirx)
+			_thick_line(neck_base, neck_mid, 15.0, Color(0.8, 0.62, 0.38))
+			_thick_line(neck_mid, neck_top, 12.0, Color(0.8, 0.62, 0.38))
 			var head: Vector2 = _mirr(Vector2(52, topy - 36), base, dirx)
 			_ellipse(head, 10.0, 7.0, Color(0.85, 0.68, 0.44))
 			var ear: Vector2 = _mirr(Vector2(46, topy - 44), base, dirx)
