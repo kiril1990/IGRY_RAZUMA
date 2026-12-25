@@ -54,7 +54,14 @@ jobs:
 
       - name: Export APK
         working-directory: godot
-        run: godot --headless --export-release "Android" "builds/igra-razuma.apk"
+        run: |
+          mkdir -p builds
+          set +e
+          godot --headless --export-release "Android" "builds/igra-razuma.apk" > export.log 2>&1
+          code=$?
+          tail -60 export.log
+          grep -i -m8 "error" export.log | while IFS= read -r line; do echo "::error::$line"; done || true
+          exit $code
 
       - uses: actions/upload-artifact@v4
         with:
