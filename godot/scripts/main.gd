@@ -39,11 +39,16 @@ var rng := RandomNumberGenerator.new()
 var props: Array = []
 var creatures: Array = []
 var solid_circles: Array = []
+var zone_textures: Array = []
+# Вертикальный фокус кадрирования картин зон (0 — верх картины, 1 — низ):
+# подобрано так, чтобы в кадр попадали солнце/пики/пещеры и передний план.
+var zone_focus := [0.48, 0.38, 0.30, 0.34, 0.44]
 
 
 func _ready() -> void:
 	rng.randomize()
 	font = ThemeDB.fallback_font
+	_load_zone_textures()
 	_build_stones()
 	camp = _camp_point()
 	pyr = camp + Vector2(0, -110)
@@ -384,10 +389,22 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-func _draw() -> void:
-	# Зоны (несколько полос — мягкий градиент, как на вебе)
-	for zi in range(5):
-		var top: float = zone_top(zi)
+func _load_zone_textures() -> void:
+	zone_textures.clear()
+	var names := ["desert", "mountains", "cave", "sea", "abyss"]
+	for zn in names:
+		var tex: Texture2D = load("res://assets/zones/%s.jpg" % zn)
+		zone_textures.append(tex)
+
+
+func _draw_zone_background(zi: int) -> void:
+	var top: float = zone_top(zi)
+	var dest := Rect2(0, top, WORLD_W, ZONE_H)
+	var tex: Texture2D = null
+	if zi < zone_textures.size():
+		tex = zone_textures[zi]
+	if tex == null:
+		# Запасной вариант: прежний градиент зоны, если картинка не импортировалась.
 		var c0: Color = ZONE_COLORS[zi]
 		var c1: Color = c0.darkened(0.22)
 		if zi == 3:
@@ -397,8 +414,91 @@ func _draw() -> void:
 			var f: float = float(b) / float(bands)
 			draw_rect(Rect2(0, top + ZONE_H * f, WORLD_W, ZONE_H / float(bands) + 1.0),
 				c0.lerp(c1, f))
-	# Море: вода поверх песка до линии берега
-	var top3: float = zone_top(3) - 30.0
+		return
+	# Кадрирование «cover»: пропорции картины не искажаются, лишнее обрезается.
+	var sw: float = float(tex.get_width())
+	var sh: float = float(tex.get_height())
+	var dest_aspect: float = WORLD_W / ZONE_H
+	var src_aspect: float = sw / sh
+	var src_rect := Rect2(0, 0, sw, sh)
+	if src_aspect > dest_aspect:
+		var crop_w: float = sh * dest_aspect
+		src_rect = Rect2((sw - crop_w) * 0.5, 0, crop_w, sh)
+	else:
+		var crop_h: float = sw / dest_aspect
+		var focus: float = float(zone_focus[zi])
+		src_rect = Rect2(0, (sh - crop_h) * focus, sw, crop_h)
+	draw_texture_rect_region(tex, dest, src_rect)
+	# Мягкое затемнение у краёв зоны — картина «впечатывается» в мир и стыкуется с соседями.
+	for b in range(5):
+		var edge_a: float = 0.16 * (1.0 - float(b) / 5.0)
+		var bh: float = 14.0
+		draw_rect(Rect2(0, top + float(b) * bh, WORLD_W, bh + 1.0), Color(0, 0, 0, edge_a))
+		draw_rect(Rect2(0, top + ZONE_H - float(b + 1) * bh, WORLD_W, bh + 1.0), Color(0, 0, 0, edge_a))
+
+
+func _hash01(n: float) -> float:
+	return fposmod(sin(n * 127.1 + 311.7) * 43758.5453, 1.0)
+
+
+func _draw_sparkles(rect: Rect2, col: Color, count: int, t: float, seedv: float) -> void:
+	for i in range(count):
+		var h1: float = _hash01(seedv + float(i) * 3.17)
+		var h2: float = _hash01(seedv + float(i) * 7.31 + 40.0)
+		var h3: float = _hash01(seedv + float(i) * 1.73 + 90.0)
+		var drift: float = t * (5.0 + h3 * 11.0) * (1.0 if i % 2 == 0 else -1.0)
+		var px: float = rect.position.x + fposmod(h1 * rect.size.x + drift, rect.size.x)
+		var py: float = rect.position.y + h2 * rect.size.y
+		var tw: float = 0.30 + 0.70 * absf(sin(t * (1.4 + h3 * 2.2) + seedv + float(i) * 1.7))
+		var c: Color = col
+		c.a = col.a * tw
+		var r: float = 1.8 + h3 * 2.4
+		draw_circle(Vector2(px, py), r, c)
+		if tw > 0.75:
+			var ln: float = r * 2.6
+			draw_line(Vector2(px - ln, py), Vector2(px + ln, py), c, 1.2, true)
+			draw_line(Vector2(px, py - ln), Vector2(px, py + ln), c, 1.2, true)
+
+
+func _draw_zone_seams(t: float) -> void:
+	# Дымка на границах зон + дрейфующие облачка тумана: зоны стыкуются мягко,
+	# как в «живом мире» веб-версии.
+	for zi in range(1, 5):
+		var seam_y: float = zone_top(zi)
+		for k in range(6):
+			var off: float = -90.0 + float(k) * 30.0
+			var a: float = 0.10 * (1.0 - absf(float(k) - 2.5) / 3.0)
+			draw_rect(Rect2(0, seam_y + off, WORLD_W, 31.0), Color(1, 1, 1, a))
+		for j in range(4):
+			var h1: float = _hash01(float(zi) * 31.0 + float(j) * 7.7)
+			var speed: float = (9.0 + float(j) * 4.0) * (1.0 if j % 2 == 0 else -1.0)
+			var mx: float = fposmod(h1 * WORLD_W + t * speed, WORLD_W)
+			var my: float = seam_y + (h1 - 0.5) * 130.0 + sin(t * 0.35 + float(j) * 1.9 + float(zi)) * 9.0
+			_ellipse(Vector2(mx, my), 230.0, 24.0, Color(1, 1, 1, 0.055))
+			_ellipse(Vector2(mx + 120.0, my + 14.0), 150.0, 17.0, Color(1, 1, 1, 0.04))
+
+
+func _draw_zone_glints(t: float) -> void:
+	# Анимированные блики там, где на картинах вода и свечение.
+	var glints := [
+		[Rect2(650, zone_top(0) + 500, 1150, 150), Color(1, 0.9, 0.6, 0.8), 18, 11.0],
+		[Rect2(250, zone_top(1) + 500, 750, 170), Color(1, 0.75, 0.85, 0.75), 16, 23.0],
+		[Rect2(450, zone_top(2) + 480, 1500, 330), Color(0.75, 0.65, 1.0, 0.85), 26, 37.0],
+		[Rect2(150, zone_top(3) + 330, 2150, 380), Color(1, 0.95, 0.75, 0.8), 22, 53.0],
+		[Rect2(500, zone_top(4) + 430, 1400, 520), Color(0.9, 0.7, 1.0, 0.85), 26, 71.0],
+	]
+	for g in glints:
+		var rect: Rect2 = g[0]
+		var col: Color = g[1]
+		_draw_sparkles(rect, col, int(g[2]), t, float(g[3]))
+
+
+func _draw() -> void:
+	# Фоны зон: первые живописные картины мира (cover-кадрирование) поверх — блики и дымка.
+	for zi in range(5):
+		_draw_zone_background(zi)
+	# Море: вода поверх картины моря (ниже горизонта, небо и солнце не закрашиваем) до линии берега
+	var top3: float = zone_top(3) + 300.0
 	var pts := PackedVector2Array()
 	pts.append(Vector2(-40, top3))
 	pts.append(Vector2(WORLD_W + 40, top3))
@@ -409,6 +509,8 @@ func _draw() -> void:
 	draw_colored_polygon(pts, Color(0.10, 0.45, 0.68, 0.42))
 	# Тропа лагерь -> камни
 	var t: float = Time.get_ticks_msec() / 1000.0
+	_draw_zone_seams(t)
+	_draw_zone_glints(t)
 	var prev: Vector2 = camp
 	for i in range(stones.size()):
 		var sp2: Vector2 = stones[i]
