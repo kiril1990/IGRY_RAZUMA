@@ -1,0 +1,49 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/a1ae6a67-vector]
+    paths:
+      - 'godot/**'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: arena/a1ae6a67-vector
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.3-stable
+          include-templates: true
+
+      - name: Import project
+        working-directory: godot
+        run: godot --headless --import
+
+      - name: Export APK
+        working-directory: godot
+        run: godot --headless --export-release "Android" "builds/igra-razuma.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: igra-razuma-apk
+          path: godot/builds/igra-razuma.apk
+          if-no-files-found: error
