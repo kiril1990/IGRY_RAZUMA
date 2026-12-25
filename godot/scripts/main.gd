@@ -43,7 +43,7 @@ func _ready() -> void:
 	font = ThemeDB.fallback_font
 	_build_stones()
 	camp = _camp_point()
-	pyr = camp + Vector2(35, -256)
+	pyr = camp + Vector2(0, -110)
 	for b in range(0, 150, 20):
 		traps[b + rng.randi_range(1, 20)] = true
 	$UILayer.start_pressed.connect(_on_start)
@@ -90,7 +90,7 @@ func _build_stones() -> void:
 
 func _camp_point() -> Vector2:
 	var s1: Vector2 = stones[0]
-	return Vector2(clampf(s1.x - 160.0, 110.0, WORLD_W - 110.0),
+	return Vector2(clampf(s1.x - 120.0, 110.0, WORLD_W - 110.0),
 		clampf(s1.y - 40.0, 120.0, WORLD_H - 120.0))
 
 
@@ -251,7 +251,7 @@ func _collides(x: float, y: float) -> bool:
 	if x < 26.0 or x > WORLD_W - 26.0 or y < 26.0 or y > WORLD_H - 26.0:
 		return true
 	var circles := [
-		[pyr.x, pyr.y, 72.0], [camp.x, camp.y, 20.0],
+		[pyr.x, pyr.y, 72.0],
 		[pyr.x - 62.0, pyr.y + 42.0, 12.0], [pyr.x + 62.0, pyr.y + 42.0, 12.0],
 	]
 	for c in circles:
@@ -351,11 +351,6 @@ func _draw() -> void:
 		prev = sp2
 	# Пирамида у старта
 	_draw_pyramid(pyr + Vector2(0, 6), t)
-	# Костёр у камня 1
-	var fl: float = sin(t * 9.0) * 2.0 + sin(t * 23.0) * 1.5
-	draw_circle(camp + Vector2(0, 6), 26.0 + fl, Color(0.35, 0.18, 0.06, 0.5))
-	draw_circle(camp, 13.0 + fl, Color("#e8732a"))
-	draw_circle(camp + Vector2(0, -4), 7.0 + fl * 0.5, Color("#ffc95e"))
 	# Камни
 	for i in range(stones.size()):
 		_draw_stone(i, stones[i], t)

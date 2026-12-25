@@ -1191,7 +1191,7 @@ function defaultStoneWorld() {
 function spawnCampPoint() {
   const s1 = CELL_POINTS[0] || [240, 5076];
   return {
-    x: Math.max(110, Math.min(WORLD_W - 110, s1[0] - 160)),
+    x: Math.max(110, Math.min(WORLD_W - 110, s1[0] - 120)),
     y: Math.max(120, Math.min(WORLD_H - 120, s1[1] - 40))
   };
 }
@@ -1233,7 +1233,7 @@ function genProps(stones) {
   const rng = mulberry32(987654321);
   const props = [];
   const camp = spawnCampPoint();
-  const pyr = { x: camp.x + 35, y: camp.y - 256 }; // большая пирамида за лагерем
+  const pyr = { x: camp.x, y: camp.y - 110 }; // большая пирамида прямо у камня 1, старт от её входа
   const nearStone = (x, y, d) => stones.some(s => Math.hypot(s[0] - x, s[1] - y) < d);
   const nearProp = (x, y, d) => props.some(pr => Math.hypot(pr.x - x, pr.y - y) < d);
   const pathPts = [[camp.x, camp.y], ...stones];
@@ -1291,7 +1291,6 @@ function genProps(stones) {
     }
   }
   // Рукотворные места: лагерь старта, хижины, портал финиша, жаровни у пещерных камней
-  add("campfire", camp.x, camp.y, 1.25);
   add("pyramid", pyr.x, pyr.y, 0.8);
   add("brazier", Math.max(50, pyr.x - 62), pyr.y + 42, 1);
   add("brazier", Math.min(WORLD_W - 50, pyr.x + 62), pyr.y + 42, 1);
