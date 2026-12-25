@@ -54,10 +54,12 @@ jobs:
           echo "ANDROID_SDK=$SDK JAVA_HOME=$JAVA_HOME"
           ls "$SDK" | head -20
           mkdir -p "$HOME/.config/godot" "$HOME/.android"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+          if [ -f godot/debug.keystore ]; then
+            cp -f godot/debug.keystore "$HOME/.android/debug.keystore"
+          elif [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkey -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1 || true
+            cp -f "$HOME/.android/debug.keystore" godot/debug.keystore || true
           fi
-          cp -f "$HOME/.android/debug.keystore" godot/debug.keystore || true
           godot --headless --editor --quit --path godot >/dev/null 2>&1 || true
           TRES="$HOME/.config/godot/editor_settings-4.3.tres"
           ls -la "$HOME/.config/godot/" | head

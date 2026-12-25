@@ -329,6 +329,7 @@ func _rebuild_player_cards() -> void:
 			tb.custom_minimum_size = Vector2(110, 118)
 			tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+			tb.expand_ignore_size = true
 			tb.focus_mode = Control.FOCUS_NONE
 			tb.pressed.connect(Callable(self, "_on_char_selected").bind(i, cid))
 			inner.add_child(tb)
@@ -517,6 +518,7 @@ func set_players_status(players_data: Array, current_idx: int) -> void:
 		avatar.custom_minimum_size = Vector2(34, 34)
 		avatar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hb.add_child(avatar)
 		var vb := VBoxContainer.new()

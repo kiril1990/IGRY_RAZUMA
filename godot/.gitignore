@@ -1,4 +1,3 @@
 .godot/
 *.tmp
 builds/
-debug.keystore
