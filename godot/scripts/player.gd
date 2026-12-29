@@ -10,6 +10,8 @@ const GLB_HERO_SCRIPT = preload("res://scripts/glb_hero.gd")
 const FAIRY_GLB_PATH := "res://assets/models/fairy.glb"
 ## Пилот эльфа, сгенерированного из нашего портрета (рельеф + риг + клипы Pengcut).
 const ELF_GLB_PATH := "res://assets/models/elf.glb"
+## Рисованные кадры орка (walk/swim, img2img-правки исходного кадра листа).
+const ORC_FRAMES_DIR := "res://assets/models/orc/frames/"
 ## Кукла-орк со скелетом из одного кадра листа (orc_puppet.gd + parts/).
 ## Если частей нет — спрайт-лист, если и его нет — процедурный 3D-орк.
 const ORC_PUPPET_SCRIPT = preload("res://scripts/orc_puppet.gd")
@@ -28,6 +30,8 @@ var swimming: bool = false
 
 var orc_sprite: AnimatedSprite2D = null
 var orc_puppet: Node2D = null
+var orc_frames_sprite: AnimatedSprite2D = null
+var orc_foam: Sprite2D = null
 var hero: Node3D = null
 var hero_wrap: Node3D = null
 var hero_yaw: float = -0.3
@@ -66,6 +70,54 @@ func _add_orc_anim(frames: SpriteFrames, tex: Texture2D, anim: StringName, rects
 		frames.add_frame(anim, at)
 
 
+func _make_foam_texture() -> Texture2D:
+	var img := Image.create(160, 36, false, Image.FORMAT_RGBA8)
+	for y in range(36):
+		for x in range(160):
+			var dx: float = float(x - 80) / 76.0
+			var dy: float = float(y - 18) / 15.0
+			var d: float = sqrt(dx * dx + dy * dy)
+			var ring: float = clampf(1.0 - absf(d - 0.78) / 0.24, 0.0, 1.0)
+			var n: float = 0.5 + 0.5 * sin(float(x) * 12.9898 + float(y) * 78.233) * sin(float(x) * 3.7 - float(y) * 9.1)
+			ring *= 0.35 + 0.65 * n
+			img.set_pixel(x, y, Color(0.92, 0.97, 1.0, ring * 0.85))
+	return ImageTexture.create_from_image(img)
+
+
+func _setup_frames_orc() -> bool:
+	if orc_frames_sprite != null:
+		return true
+	if not ResourceLoader.exists(ORC_FRAMES_DIR + "walk0.png"):
+		return false
+	var frames := SpriteFrames.new()
+	frames.add_animation(&"walk")
+	frames.set_animation_speed(&"walk", 8.0)
+	frames.set_animation_loop(&"walk", true)
+	for i in range(4):
+		frames.add_frame(&"walk", load(ORC_FRAMES_DIR + "walk%d.png" % i) as Texture2D)
+	frames.add_animation(&"swim")
+	frames.set_animation_speed(&"swim", 7.0)
+	frames.set_animation_loop(&"swim", true)
+	for i in range(4):
+		frames.add_frame(&"swim", load(ORC_FRAMES_DIR + "swim%d.png" % i) as Texture2D)
+	orc_frames_sprite = AnimatedSprite2D.new()
+	orc_frames_sprite.sprite_frames = frames
+	orc_frames_sprite.offset = Vector2(0, -136)
+	orc_frames_sprite.scale = Vector2(0.58, 0.58)
+	add_child(orc_frames_sprite)
+	orc_frames_sprite.play(&"walk")
+	orc_frames_sprite.speed_scale = 0.0
+	orc_frames_sprite.frame = 0
+	orc_foam = Sprite2D.new()
+	orc_foam.texture = _make_foam_texture()
+	orc_foam.position = Vector2(0, 18)
+	orc_foam.scale = Vector2(1.25, 1.25)
+	orc_foam.visible = false
+	add_child(orc_foam)
+	sprite.visible = false
+	return true
+
+
 func _setup_puppet_orc() -> bool:
 	if orc_puppet != null:
 		return true
@@ -102,6 +154,8 @@ func _setup_sprite_orc() -> bool:
 
 func setup_3d_view(cid: String) -> void:
 	char_id = cid
+	if cid == "ork" and _setup_frames_orc():
+		return
 	if cid == "ork" and _setup_puppet_orc():
 		return
 	if cid == "ork" and ResourceLoader.exists(ORC_SHEET_PATH) and _setup_sprite_orc():
@@ -186,6 +240,30 @@ func _process(delta: float) -> void:
 	if char_id == "fairy":
 		hover = -(26.0 + sin(t * 3.0 + seed) * 3.0)
 	sprite.offset = Vector2(0, bob + hover)
+
+	if orc_frames_sprite != null:
+		# Рисованные кадры: walk по земле, swim в воде; offset якорит стопы/тело.
+		orc_frames_sprite.offset = Vector2(0, (12.0 if swimming else -136.0) + bob)
+		orc_frames_sprite.flip_h = face < 0
+		if swimming:
+			if orc_frames_sprite.animation != &"swim":
+				orc_frames_sprite.play(&"swim")
+			orc_frames_sprite.speed_scale = 0.75 + 0.45 * move_amt
+		elif move_amt > 0.05:
+			if orc_frames_sprite.animation != &"walk":
+				orc_frames_sprite.play(&"walk")
+			orc_frames_sprite.speed_scale = 0.45 + 0.85 * move_amt
+		else:
+			if orc_frames_sprite.animation != &"walk":
+				orc_frames_sprite.play(&"walk")
+			orc_frames_sprite.speed_scale = 0.0
+			orc_frames_sprite.frame = 0
+		if orc_foam != null:
+			orc_foam.visible = swimming
+			if swimming:
+				orc_foam.position = Vector2(0, 18.0 + sin(t * 5.3 + seed) * 2.0)
+				var fscale: float = 1.25 + 0.1 * sin(t * 7.0 + seed)
+				orc_foam.scale = Vector2(fscale, 1.25)
 
 	if orc_puppet != null:
 		# Кукла-орк: поза считается от фазы скорости/воды в orc_puppet.gd.
