@@ -67,6 +67,7 @@ var _last_back_msec: int = 0
 func _ready() -> void:
 	_load_settings()
 	_build_setup()
+	get_viewport().size_changed.connect(_on_viewport_resized)
 	_build_hud()
 	_build_modal()
 	_build_settings()
@@ -252,12 +253,18 @@ func _build_setup() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(scroll)
+	# Сетка карточек центрируется в доступной области и при нехватке места
+	# уезжает в скролл — так раскладка всегда на весь экран, а не в углу.
+	var center := CenterContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
 	cards_box = GridContainer.new()
-	cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cards_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cards_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	cards_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	cards_box.add_theme_constant_override("h_separation", 12)
 	cards_box.add_theme_constant_override("v_separation", 12)
-	scroll.add_child(cards_box)
+	center.add_child(cards_box)
 
 	var row_btns := HBoxContainer.new()
 	row_btns.add_theme_constant_override("separation", 12)
@@ -281,20 +288,38 @@ func _build_setup() -> void:
 	_rebuild_player_cards()
 
 
+func _on_viewport_resized() -> void:
+	# Поворот / ресайз окна: раскладка карточек подгоняется под новый экран.
+	call_deferred("_rebuild_player_cards")
+
+
 func _rebuild_player_cards() -> void:
 	if cards_box == null:
 		return
 	_clear_box(cards_box)
 	char_panels.clear()
-	# Квадратные карточки: 2 игрока — рядом в ряд, 4 — второй ряд ниже первых двух.
+	# Квадратные карточки на весь экран: 2 игрока — рядом в ряд, 4 — второй ряд
+	# ниже первых двух. В ландшафте (ширина > высоты) все игроки — в один ряд,
+	# чтобы сетка заполняла ширину, а не скучивалась слева.
 	var vp_size: Vector2 = get_viewport().get_visible_rect().size
-	var cols: int = 2 if player_count >= 2 else 1
+	if vp_size.x <= 0.0 or vp_size.y <= 0.0:
+		vp_size = Vector2(720, 1280)
+	var sep := 12.0
+	var aspect: float = vp_size.x / maxf(vp_size.y, 1.0)
+	var cols: int = 2
+	if player_count > 2 and aspect >= 1.05:
+		cols = player_count
 	cards_box.columns = cols
 	var rows: int = int(ceil(float(player_count) / float(cols)))
-	var avail_h: float = maxf(vp_size.y - 250.0, 220.0)
-	var width_cap: float = vp_size.x * (0.44 if cols == 2 else 0.62)
-	var side: float = clampf(minf(width_cap, avail_h / float(maxi(rows, 1))), 200.0, 460.0)
-	var tex_h: float = clampf(side * 0.32, 64.0, 120.0)
+	# Доступная область: экран минус поля (16+16) и хром сверху/снизу
+	# (заголовок, отступы, ряд кнопок 56, кнопка старта 64 — суммарно ~240).
+	var avail_w: float = maxf(vp_size.x - 32.0, 240.0)
+	var avail_h: float = maxf(vp_size.y - 240.0, 200.0)
+	var cell_w: float = (avail_w - sep * float(cols - 1)) / float(cols)
+	var cell_h: float = (avail_h - sep * float(rows - 1)) / float(rows)
+	var side: float = clampf(minf(cell_w, cell_h), 150.0, 1200.0)
+	var fs: float = clampf(side / 340.0, 0.85, 1.8)
+	var tex_h: float = clampf(side * 0.34, 64.0, 340.0)
 	for i in range(player_count):
 		var gender: int = int(player_genders[i])
 		var card := PanelContainer.new()
@@ -307,18 +332,18 @@ func _rebuild_player_cards() -> void:
 		vb.add_theme_constant_override("separation", 6)
 		card.add_child(vb)
 
-		vb.add_child(_label(_display_name(i), 19, Color(0.98, 0.85, 0.55)))
+		vb.add_child(_label(_display_name(i), int(19.0 * fs), Color(0.98, 0.85, 0.55)))
 
 		var gender_row := HBoxContainer.new()
 		gender_row.add_theme_constant_override("separation", 10)
 		vb.add_child(gender_row)
 		var grp := ButtonGroup.new()
 		for g in [0, 1]:
-			var gb := _btn("Парень" if g == 0 else "Девушка", 17)
+			var gb := _btn("Парень" if g == 0 else "Девушка", int(17.0 * fs))
 			gb.toggle_mode = true
 			gb.button_group = grp
 			gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			gb.custom_minimum_size = Vector2(0, 42)
+			gb.custom_minimum_size = Vector2(0, clampf(42.0 * fs, 38.0, 68.0))
 			gb.add_theme_stylebox_override("pressed", _gold_pressed_style())
 			gb.add_theme_color_override("font_pressed_color", Color(0.16, 0.08, 0.05))
 			gb.set_pressed_no_signal(gender == g)
@@ -335,7 +360,7 @@ func _rebuild_player_cards() -> void:
 				continue
 			var cid: String = String(c["id"])
 			var panel := PanelContainer.new()
-			panel.custom_minimum_size = Vector2(0, tex_h + 36.0)
+			panel.custom_minimum_size = Vector2(0, tex_h + 40.0 * fs)
 			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			panel.add_theme_stylebox_override("panel", _choice_style(cid == String(player_chars[i])))
@@ -356,7 +381,7 @@ func _rebuild_player_cards() -> void:
 			click.focus_mode = Control.FOCUS_NONE
 			click.pressed.connect(Callable(self, "_on_char_selected").bind(i, cid))
 			panel.add_child(click)
-			var nm := _label(String(c["name"]), 17)
+			var nm := _label(String(c["name"]), int(17.0 * fs))
 			nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			inner.add_child(nm)
 			panel_map[cid] = panel
