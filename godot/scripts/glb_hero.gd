@@ -160,6 +160,8 @@ func _find_parts() -> void:
 
 	if _wing_bones.is_empty() and species == "fairy":
 		_add_procedural_wings()
+	if species == "fairy":
+		_add_fairy_accessories()
 
 
 func _face_yaw() -> float:
@@ -340,6 +342,134 @@ func _add_procedural_wings() -> void:
 	_wing_pivot_r.position = Vector3(0.09, 0.0, 0.0)
 	attach.add_child(_wing_pivot_r)
 	_make_wing(1.0, _wing_pivot_r, mat, gold)
+
+
+func _crystal_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.72, 0.90, 1.0, 0.92)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.12
+	m.metallic = 0.85
+	m.emission_enabled = true
+	m.emission = Color(0.55, 0.82, 1.0)
+	m.emission_energy_multiplier = 0.5
+	return m
+
+
+func _bone_attach_desired(bone_idx: int, desired: Transform3D) -> BoneAttachment3D:
+	var att := BoneAttachment3D.new()
+	_skel.add_child(att)
+	att.bone_name = StringName(_skel.get_bone_name(bone_idx))
+	var rest: Transform3D = _skel.get_bone_global_rest(bone_idx)
+	att.transform = rest.affine_inverse() * desired
+	return att
+
+
+func _star_mesh() -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var pts: Array = []
+	for i in range(10):
+		var ang: float = PI * 0.5 + float(i) * PI / 5.0
+		var rad: float = 0.062 if i % 2 == 0 else 0.027
+		pts.append(Vector3(cos(ang) * rad, sin(ang) * rad, 0.0))
+	for i in range(10):
+		var a: Vector3 = pts[i]
+		var b: Vector3 = pts[(i + 1) % 10]
+		verts.append(Vector3(0, 0, 0))
+		verts.append(a)
+		verts.append(b)
+		for k in range(3):
+			norms.append(Vector3(0, 0, 1))
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return am
+
+
+func _add_fairy_accessories() -> void:
+	if _skel == null:
+		return
+	var cm: Material = _crystal_material()
+	# Хрустальные кристаллы на туфельках (у носка, модель смотрит в +Z).
+	for foot_idx in [_b_foot_l, _b_foot_r]:
+		if foot_idx < 0:
+			continue
+		var rest: Transform3D = _skel.get_bone_global_rest(foot_idx)
+		var desired := Transform3D(Basis(), rest.origin + Vector3(0.0, 0.02, 0.10))
+		var att: BoneAttachment3D = _bone_attach_desired(foot_idx, desired)
+		var gem := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.028
+		sm.height = 0.08
+		sm.radial_segments = 5
+		sm.rings = 3
+		gem.mesh = sm
+		gem.material_override = cm
+		gem.scale = Vector3(1.0, 1.5, 1.0)
+		gem.rotation.x = 0.45
+		att.add_child(gem)
+	# Волшебная палочка в правой руке. Локальный трансформ кости посчитан по
+	# клипу Idle (t=1.25): в покое палочка смотрит вверх-вперёд из кулака.
+	if _b_hand_r >= 0:
+		var att2 := BoneAttachment3D.new()
+		_skel.add_child(att2)
+		att2.bone_name = StringName(_skel.get_bone_name(_b_hand_r))
+		att2.transform = Transform3D(
+			Basis(Vector3(-0.0582, -0.9975, -0.0408), Vector3(0.7606, -0.0708, 0.6453), Vector3(-0.6466, 0.0065, 0.7628)),
+			Vector3(-0.0073, -0.0001, 0.0131))
+		var gold := _gold_material()
+		var handle_mi := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.006
+		cyl.bottom_radius = 0.0085
+		cyl.height = 0.24
+		handle_mi.mesh = cyl
+		handle_mi.material_override = gold
+		handle_mi.position = Vector3(0, 0.03, 0)
+		att2.add_child(handle_mi)
+		var guard := MeshInstance3D.new()
+		var tor := TorusMesh.new()
+		tor.inner_radius = 0.011
+		tor.outer_radius = 0.02
+		guard.mesh = tor
+		guard.material_override = gold
+		guard.position = Vector3(0, 0.135, 0)
+		att2.add_child(guard)
+		var star_mi := MeshInstance3D.new()
+		star_mi.mesh = _star_mesh()
+		var star_mat := StandardMaterial3D.new()
+		star_mat.albedo_color = Color(1.0, 0.78, 0.45)
+		star_mat.roughness = 0.25
+		star_mat.metallic = 0.8
+		star_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		star_mat.emission_enabled = true
+		star_mat.emission = Color(1.0, 0.72, 0.35)
+		star_mat.emission_energy_multiplier = 0.7
+		star_mi.material_override = star_mat
+		star_mi.position = Vector3(0, 0.205, 0)
+		att2.add_child(star_mi)
+		var core := MeshInstance3D.new()
+		var csm := SphereMesh.new()
+		csm.radius = 0.016
+		csm.height = 0.032
+		csm.radial_segments = 10
+		csm.rings = 6
+		core.mesh = csm
+		var core_mat := StandardMaterial3D.new()
+		core_mat.albedo_color = Color(1.0, 0.62, 0.80, 0.9)
+		core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		core_mat.roughness = 0.2
+		core_mat.metallic = 0.3
+		core_mat.emission_enabled = true
+		core_mat.emission = Color(1.0, 0.62, 0.80)
+		core_mat.emission_energy_multiplier = 0.8
+		core.material_override = core_mat
+		core.position = Vector3(0, 0.205, 0)
+		att2.add_child(core)
 
 
 func _pose_bone(idx: int, axis: Vector3, angle: float) -> void:
