@@ -167,6 +167,10 @@ func _find_parts() -> void:
 		_add_procedural_wings()
 	if species == "fairy":
 		_add_fairy_accessories()
+	if species == "elf":
+		# Лук в правой руке и колчан на спине поверх плаща (геометрия плаща/
+		# волос/ремня уже в самой модели elf.glb).
+		_add_elf_accessories()
 
 
 func _face_yaw() -> float:
@@ -614,7 +618,7 @@ func _add_elf_accessories() -> void:
 	var spine2_idx: int = _bone_by(func(nm: String) -> bool: return nm == "spine2")
 	if spine2_idx >= 0:
 		var rest: Transform3D = _skel.get_bone_global_rest(spine2_idx)
-		var desired := Transform3D(Basis.IDENTITY, rest.origin + Vector3(-0.11, 0.03, -0.17))
+		var desired := Transform3D(Basis.IDENTITY, rest.origin + Vector3(-0.14, 0.10, -0.19))
 		var qatt: BoneAttachment3D = _bone_attach_desired(spine2_idx, desired)
 		var quiver := Node3D.new()
 		quiver.rotation = Vector3(-0.18, 0.0, 0.38)
