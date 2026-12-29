@@ -454,6 +454,19 @@ func _paint_desert(t: float) -> void:
 	_ellipse(Vector2(1120, top + 622), 360.0, 76.0, Color(0.4, 0.75, 0.8, 0.8))
 
 
+func _mountain_list() -> Array:
+	# Пики горной зоны: [центр коллизии x, y, радиус]. Центры стоят между
+	# рядами/колонками камней зоны, поэтому все камни достижимы, а проход
+	# сквозь зону — только в промежутках между пиками (проверено BFS).
+	var top: float = zone_top(1)
+	return [
+		[432.0, top + 208.0, 140.0], [1200.0, top + 208.0, 145.0], [1968.0, top + 208.0, 140.0],
+		[816.0, top + 416.0, 145.0], [1584.0, top + 416.0, 150.0],
+		[1200.0, top + 624.0, 145.0], [1968.0, top + 624.0, 140.0],
+		[432.0, top + 832.0, 140.0], [1200.0, top + 832.0, 145.0], [1968.0, top + 832.0, 135.0],
+	]
+
+
 func _paint_mountains(t: float) -> void:
 	var top: float = zone_top(1)
 	_vgrad(Rect2(0, top, WORLD_W, ZONE_H), Color("#7d7fa3"), Color("#46455f"))
@@ -461,14 +474,42 @@ func _paint_mountains(t: float) -> void:
 		var h1: float = _hash01(300.0 + float(i) * 5.1)
 		var h2: float = _hash01(310.0 + float(i) * 9.3)
 		var h3: float = _hash01(320.0 + float(i) * 2.7)
-		var px: float = -100.0 + h1 * (WORLD_W + 200.0)
-		var apex_y: float = top + 40.0 + h2 * 150.0
-		var half_w: float = 170.0 + h3 * 240.0
-		var base_y: float = top + 430.0
-		_poly([Vector2(px - half_w, base_y), Vector2(px, apex_y), Vector2(px + half_w, base_y)], Color("#4e587f"))
-		var cap_h: float = (base_y - apex_y) * 0.36
-		_poly([Vector2(px - half_w * 0.36, apex_y + cap_h), Vector2(px, apex_y), Vector2(px + half_w * 0.36, apex_y + cap_h)], Color(0.95, 0.97, 1.0, 0.95))
-	_peak_range(top + 560, 60.0, 150.0, 177.0, Color(0.36, 0.38, 0.55, 0.9))
+		_ellipse(Vector2(h1 * WORLD_W, top + 60.0 + h2 * 220.0), 120.0 + h3 * 160.0, 16.0 + h3 * 20.0, Color(0.9, 0.92, 1.0, 0.10))
+	# Объёмные пики: грани с затенением, снежные шапки, тень у подножия.
+	# Рисуем сверху вниз по экрану, чтобы нижние ряды перекрывали основания верхних.
+	for m in _mountain_list():
+		var cx: float = float(m[0])
+		var cy: float = float(m[1])
+		var r: float = float(m[2])
+		var half_w: float = r * 1.95
+		var base_y: float = cy + r * 0.95
+		var apex_h: float = r * 2.4
+		var lean: float = (_hash01(cx * 0.37 + cy * 0.11) - 0.5) * 56.0
+		var apex := Vector2(cx + lean, base_y - apex_h)
+		var left := Vector2(cx - half_w, base_y)
+		var right := Vector2(cx + half_w, base_y)
+		var mid := Vector2(cx + half_w * 0.10, base_y)
+		_ellipse(Vector2(cx, base_y + 8.0), half_w * 1.04, half_w * 0.17, Color(0, 0, 0, 0.18))
+		_poly([left, apex, mid], Color("#46527a"))
+		_poly([mid, apex, right], Color("#6d7fa8"))
+		_poly([apex, mid, Vector2(cx - half_w * 0.18, base_y)], Color(0.23, 0.27, 0.42, 0.55))
+		_thick_line(apex, mid, 3.0, Color(0.85, 0.90, 1.0, 0.35))
+		var cap_l: Vector2 = apex.lerp(left, 0.36)
+		var cap_m: Vector2 = apex.lerp(mid, 0.32) + Vector2(0, 9.0)
+		var cap_r: Vector2 = apex.lerp(right, 0.36)
+		_poly([apex, cap_l, cap_m, cap_r], Color(0.95, 0.97, 1.0, 0.95))
+		for k in range(3):
+			var scx: float = cx - half_w * 0.45 + float(k) * half_w * 0.45 + _hash01(cx + float(k) * 7.0) * 24.0
+			_ellipse(Vector2(scx, base_y - 6.0), 15.0 + _hash01(cy + float(k) * 3.0) * 18.0, 7.0, Color(0.85, 0.88, 0.95, 0.18))
+	# Холмы у подножий (декоративные, проходимые).
+	for i in range(10):
+		var hx: float = _hash01(910.0 + float(i) * 7.7) * WORLD_W
+		var hy: float = top + 170.0 + _hash01(930.0 + float(i) * 5.3) * 720.0
+		var hrx: float = 55.0 + _hash01(950.0 + float(i) * 3.1) * 70.0
+		_ellipse(Vector2(hx, hy), hrx, hrx * 0.42, Color(0.40, 0.46, 0.64, 0.45))
+		_ellipse(Vector2(hx, hy - hrx * 0.18), hrx * 0.55, hrx * 0.22, Color(0.62, 0.68, 0.85, 0.35))
+	_ellipse(Vector2(560, top + 640), 370.0, 92.0, Color("#5468a8"))
+	_ellipse(Vector2(520, top + 624), 260.0, 62.0, Color(0.62, 0.68, 0.9, 0.75))
 	for i in range(12):
 		var h1c: float = _hash01(640.0 + float(i) * 6.3)
 		var h2c: float = _hash01(660.0 + float(i) * 4.1)
@@ -480,9 +521,6 @@ func _paint_mountains(t: float) -> void:
 		var h3b: float = _hash01(640.0 + float(i) * 3.1)
 		var scol: Color = Color(0.95, 0.96, 1.0, 0.10) if i % 3 == 0 else Color(0.2, 0.2, 0.3, 0.12)
 		_ellipse(Vector2(h1b * WORLD_W, top + 400.0 + h2b * 560.0), 26.0 + h3b * 60.0, 7.0 + h3b * 12.0, scol)
-	_ellipse(Vector2(560, top + 640), 370.0, 92.0, Color("#5468a8"))
-	_ellipse(Vector2(520, top + 624), 260.0, 62.0, Color(0.62, 0.68, 0.9, 0.75))
-
 
 func _paint_cave(t: float) -> void:
 	var top: float = zone_top(2)
@@ -773,6 +811,9 @@ func _scenery_pos_ok(pos: Vector2, min_prop_dist: float) -> bool:
 	for st in stones:
 		if pos.distance_to(st) < 140.0:
 			return false
+	for m in _mountain_list():
+		if pos.distance_to(Vector2(float(m[0]), float(m[1]))) < float(m[2]) + 46.0:
+			return false
 	var prev: Vector2 = camp
 	for i in range(stones.size()):
 		var sp2: Vector2 = stones[i]
@@ -829,6 +870,8 @@ func _build_scenery() -> void:
 			if _scenery_pos_ok(cand, 60.0):
 				_add_prop("brazier", cand, 1.0, 0.0, srng)
 				break
+	for m in _mountain_list():
+		solid_circles.append([float(m[0]), float(m[1]), float(m[2])])
 	var zone_types := [
 		["cactus", "drybush", "rock", "grass", "flower", "ruin"],
 		["pine", "rock", "bush", "grass", "flower"],
@@ -889,6 +932,11 @@ func _random_home(ctype: String, zi: int, srng: RandomNumberGenerator) -> Vector
 			if pos.distance_to(st) < 120.0:
 				ok = false
 				break
+		if ok and zi == 1:
+			for m in _mountain_list():
+				if pos.distance_to(Vector2(float(m[0]), float(m[1]))) < float(m[2]) + 30.0:
+					ok = false
+					break
 		if ok and ctype != "fish" and _in_water(ctype, pos):
 			ok = false
 		if ok:

@@ -9,6 +9,8 @@ extends Node3D
 
 const MODEL_PATH := "res://assets/models/fairy.glb"
 const ELF_MODEL_PATH := "res://assets/models/elf.glb"
+const ORK_MODEL_PATH := "res://assets/models/ork.glb"
+const MERMAID_MODEL_PATH := "res://assets/models/mermaid.glb"
 const TARGET_H := 2.5
 const TARGET_W := 2.7
 
@@ -57,7 +59,7 @@ func _ready() -> void:
 	_rig = Node3D.new()
 	_rig.name = "Rig"
 	add_child(_rig)
-	var model_path: String = ELF_MODEL_PATH if species == "elf" else MODEL_PATH
+	var model_path: String = ELF_MODEL_PATH if species == "elf" else (ORK_MODEL_PATH if species == "ork" else (MERMAID_MODEL_PATH if species == "mermaid" else MODEL_PATH))
 	if not ResourceLoader.exists(model_path):
 		push_warning("GLB hero: model not found at " + model_path)
 		visible = false
@@ -697,6 +699,9 @@ func _process(delta: float) -> void:
 	_rig.position.y = sin(t * 2.4) * 0.045 + absf(sin(t * 5.2)) * 0.05 * k + _rig_base_y()
 	_rig.rotation.z = sin(t * 1.7) * 0.035 + sin(t * 5.2 + 0.6) * 0.05 * k
 	_rig.rotation.x = -0.07 - 0.1 * k + sin(t * 2.4 + 0.4) * 0.02
+	if species == "mermaid" and swimming:
+		# Русалка в воде ложится хвостом назад (клип ходьбы не играем).
+		_rig.rotation.x -= 1.15
 
 	if not _clip_mode and _skel != null:
 		_skel.reset_bone_poses()
@@ -734,7 +739,7 @@ func _process(delta: float) -> void:
 
 	# Наземные герои (не фея): ходьба по клипу при движении, idle на месте.
 	if _player != null and _clip_mode and species != "fairy":
-		var want: String = _clip_walk if (k > 0.15 and _clip_walk != "") else _clip_idle
+		var want: String = _clip_walk if (k > 0.15 and _clip_walk != "" and not (species == "mermaid" and swimming)) else _clip_idle
 		if want != "" and _player.current_animation != want:
 			_player.play(want, 0.25)
 

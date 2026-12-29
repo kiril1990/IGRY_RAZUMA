@@ -10,6 +10,8 @@ const GLB_HERO_SCRIPT = preload("res://scripts/glb_hero.gd")
 const FAIRY_GLB_PATH := "res://assets/models/fairy.glb"
 ## Пилот эльфа, сгенерированного из нашего портрета (рельеф + риг + клипы Pengcut).
 const ELF_GLB_PATH := "res://assets/models/elf.glb"
+const ORK_GLB_PATH := "res://assets/models/ork.glb"
+const MERMAID_GLB_PATH := "res://assets/models/mermaid.glb"
 ## Рисованные кадры орка (walk/swim, img2img-правки исходного кадра листа).
 const ORC_FRAMES_DIR := "res://assets/models/orc/frames/"
 ## Кукла-орк со скелетом из одного кадра листа (orc_puppet.gd + parts/).
@@ -199,11 +201,11 @@ func _setup_sprite_orc() -> bool:
 
 func setup_3d_view(cid: String) -> void:
 	char_id = cid
-	if cid == "ork" and _setup_frames_orc():
+	if cid == "ork" and not ResourceLoader.exists(ORK_GLB_PATH) and _setup_frames_orc():
 		return
-	if cid == "ork" and _setup_puppet_orc():
+	if cid == "ork" and not ResourceLoader.exists(ORK_GLB_PATH) and _setup_puppet_orc():
 		return
-	if cid == "ork" and ResourceLoader.exists(ORC_SHEET_PATH) and _setup_sprite_orc():
+	if cid == "ork" and not ResourceLoader.exists(ORK_GLB_PATH) and ResourceLoader.exists(ORC_SHEET_PATH) and _setup_sprite_orc():
 		return
 	var vp := SubViewport.new()
 	vp.size = Vector2i(300, 300)
@@ -230,12 +232,18 @@ func setup_3d_view(cid: String) -> void:
 	vp.add_child(hero_wrap)
 
 	hero = Node3D.new()
-	if cid == "ork":
+	if cid == "ork" and not ResourceLoader.exists(ORK_GLB_PATH):
 		hero.set_script(ORC_SCRIPT)
 	elif cid == "fairy" and ResourceLoader.exists(FAIRY_GLB_PATH):
 		hero.set_script(GLB_HERO_SCRIPT)
 		hero.set("species", cid)
 	elif cid == "elf" and ResourceLoader.exists(ELF_GLB_PATH):
+		hero.set_script(GLB_HERO_SCRIPT)
+		hero.set("species", cid)
+	elif cid == "ork" and ResourceLoader.exists(ORK_GLB_PATH):
+		hero.set_script(GLB_HERO_SCRIPT)
+		hero.set("species", cid)
+	elif cid == "mermaid" and ResourceLoader.exists(MERMAID_GLB_PATH):
 		hero.set_script(GLB_HERO_SCRIPT)
 		hero.set("species", cid)
 	else:
