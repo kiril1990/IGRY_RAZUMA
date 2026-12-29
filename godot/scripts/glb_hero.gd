@@ -8,6 +8,7 @@ extends Node3D
 ## на кости Spine2 (у модели своих крыльев нет) — см. assets/models/README.md.
 
 const MODEL_PATH := "res://assets/models/fairy.glb"
+const ELF_MODEL_PATH := "res://assets/models/elf.glb"
 const TARGET_H := 2.5
 const TARGET_W := 2.7
 
@@ -56,11 +57,12 @@ func _ready() -> void:
 	_rig = Node3D.new()
 	_rig.name = "Rig"
 	add_child(_rig)
-	if not ResourceLoader.exists(MODEL_PATH):
-		push_warning("GLB hero: model not found at " + MODEL_PATH)
+	var model_path: String = ELF_MODEL_PATH if species == "elf" else MODEL_PATH
+	if not ResourceLoader.exists(model_path):
+		push_warning("GLB hero: model not found at " + model_path)
 		visible = false
 		return
-	var packed: PackedScene = load(MODEL_PATH)
+	var packed: PackedScene = load(model_path)
 	if packed == null:
 		push_warning("GLB hero: failed to load " + MODEL_PATH)
 		visible = false
@@ -163,6 +165,8 @@ func _find_parts() -> void:
 		_add_procedural_wings()
 	if species == "fairy":
 		_add_fairy_accessories()
+	if species == "elf":
+		_add_elf_accessories()
 
 
 func _face_yaw() -> float:
@@ -514,6 +518,164 @@ func _add_fairy_accessories() -> void:
 			sp.scale = Vector3.ONE * 0.45
 			spark_parent.add_child(sp)
 			_sparkles.append([sp, float(i) * 1.37, 0.45])
+
+
+func _tube_mesh(points: Array, radius: float, sides: int = 6) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var indices := PackedInt32Array()
+	var n: int = points.size()
+	for i in range(n):
+		var p: Vector3 = points[i]
+		var p_prev: Vector3 = points[maxi(i - 1, 0)]
+		var p_next: Vector3 = points[mini(i + 1, n - 1)]
+		var tangent: Vector3 = (p_next - p_prev).normalized()
+		var side_vec: Vector3 = Vector3.RIGHT
+		if absf(tangent.dot(side_vec)) > 0.9:
+			side_vec = Vector3.UP
+		var normal_vec: Vector3 = tangent.cross(side_vec).normalized()
+		side_vec = normal_vec.cross(tangent).normalized()
+		for j in range(sides):
+			var ang: float = TAU * float(j) / float(sides)
+			var dir: Vector3 = side_vec * cos(ang) + normal_vec * sin(ang)
+			verts.append(p + dir * radius)
+			norms.append(dir)
+	for i in range(n - 1):
+		for j in range(sides):
+			var j2: int = (j + 1) % sides
+			var a0: int = i * sides + j
+			var b0: int = i * sides + j2
+			var a1: int = (i + 1) * sides + j
+			var b1: int = (i + 1) * sides + j2
+			indices.append_array([a0, a1, b0, b0, a1, b1])
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return am
+
+
+func _bow_mesh() -> ArrayMesh:
+	var pts: Array = []
+	var p0 := Vector3(0, -0.52, -0.075)
+	var pc := Vector3(0, 0, 0.17)
+	var p2 := Vector3(0, 0.52, -0.075)
+	for i in range(15):
+		var t: float = float(i) / 14.0
+		var a: float = (1.0 - t) * (1.0 - t)
+		var b: float = 2.0 * (1.0 - t) * t
+		var c: float = t * t
+		pts.append(p0 * a + pc * b + p2 * c)
+	return _tube_mesh(pts, 0.011, 6)
+
+
+func _add_elf_accessories() -> void:
+	if _skel == null:
+		return
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.30, 0.18, 0.09)
+	wood.roughness = 0.7
+	var leather := StandardMaterial3D.new()
+	leather.albedo_color = Color(0.34, 0.21, 0.11)
+	leather.roughness = 0.85
+	var string_mat := StandardMaterial3D.new()
+	string_mat.albedo_color = Color(0.82, 0.76, 0.62)
+	string_mat.roughness = 0.9
+	# Лук в правой руке: трансформ аттача посчитан по клипу Idle (t=1.25) —
+	# в покое лук вертикален перед рукой, выгиб вперёд (+Z модели).
+	if _b_hand_r >= 0:
+		var att := BoneAttachment3D.new()
+		_skel.add_child(att)
+		att.bone_name = StringName(_skel.get_bone_name(_b_hand_r))
+		att.transform = Transform3D(
+			Basis(Vector3(0.15451, -0.98484, 0.07882), Vector3(0.85798, 0.17331, 0.48356), Vector3(-0.48989, -0.00709, 0.87176)),
+			Vector3(-0.05268, -0.00559, 0.03344))
+		var bow := MeshInstance3D.new()
+		bow.mesh = _bow_mesh()
+		bow.material_override = wood
+		att.add_child(bow)
+		var grip := MeshInstance3D.new()
+		var grip_mesh := CylinderMesh.new()
+		grip_mesh.top_radius = 0.019
+		grip_mesh.bottom_radius = 0.019
+		grip_mesh.height = 0.17
+		grip_mesh.radial_segments = 8
+		grip.mesh = grip_mesh
+		grip.material_override = leather
+		grip.position = Vector3(0, 0, 0.0475)
+		att.add_child(grip)
+		var bow_string := MeshInstance3D.new()
+		var string_mesh := CylinderMesh.new()
+		string_mesh.top_radius = 0.0035
+		string_mesh.bottom_radius = 0.0035
+		string_mesh.height = 1.04
+		string_mesh.radial_segments = 5
+		bow_string.mesh = string_mesh
+		bow_string.material_override = string_mat
+		bow_string.position = Vector3(0, 0, -0.075)
+		att.add_child(bow_string)
+	# Колчан со стрелами на спине (кость Spine2, за спиной -Z модели).
+	var spine2_idx: int = _bone_by(func(nm: String) -> bool: return nm == "spine2")
+	if spine2_idx >= 0:
+		var rest: Transform3D = _skel.get_bone_global_rest(spine2_idx)
+		var desired := Transform3D(Basis.IDENTITY, rest.origin + Vector3(-0.11, 0.03, -0.17))
+		var qatt: BoneAttachment3D = _bone_attach_desired(spine2_idx, desired)
+		var quiver := Node3D.new()
+		quiver.rotation = Vector3(-0.18, 0.0, 0.38)
+		qatt.add_child(quiver)
+		var body := MeshInstance3D.new()
+		var body_mesh := CylinderMesh.new()
+		body_mesh.top_radius = 0.047
+		body_mesh.bottom_radius = 0.040
+		body_mesh.height = 0.44
+		body_mesh.radial_segments = 10
+		body.mesh = body_mesh
+		body.material_override = leather
+		quiver.add_child(body)
+		var rim := MeshInstance3D.new()
+		var rim_mesh := TorusMesh.new()
+		rim_mesh.inner_radius = 0.038
+		rim_mesh.outer_radius = 0.052
+		rim.mesh = rim_mesh
+		rim.material_override = wood
+		rim.position = Vector3(0, 0.22, 0)
+		quiver.add_child(rim)
+		var shaft_mat := StandardMaterial3D.new()
+		shaft_mat.albedo_color = Color(0.55, 0.42, 0.25)
+		shaft_mat.roughness = 0.8
+		var fletch_mat := StandardMaterial3D.new()
+		fletch_mat.albedo_color = Color(0.05, 0.33, 0.35)
+		fletch_mat.roughness = 0.8
+		var arrow_offsets: Array = [Vector3(-0.018, 0.14, 0.010), Vector3(0.016, 0.14, -0.012), Vector3(0.0, 0.14, 0.020)]
+		var arrow_tilts: Array = [Vector3(0.10, 0, 0.14), Vector3(-0.08, 0, -0.10), Vector3(0.02, 0, 0.03)]
+		for ai in range(arrow_offsets.size()):
+			var arrow := Node3D.new()
+			arrow.position = arrow_offsets[ai]
+			arrow.rotation = arrow_tilts[ai]
+			quiver.add_child(arrow)
+			var shaft := MeshInstance3D.new()
+			var shaft_mesh := CylinderMesh.new()
+			shaft_mesh.top_radius = 0.006
+			shaft_mesh.bottom_radius = 0.006
+			shaft_mesh.height = 0.26
+			shaft_mesh.radial_segments = 6
+			shaft.mesh = shaft_mesh
+			shaft.material_override = shaft_mat
+			shaft.position = Vector3(0, 0.10, 0)
+			arrow.add_child(shaft)
+			for flip in range(2):
+				var fletch := MeshInstance3D.new()
+				var fmesh := BoxMesh.new()
+				fmesh.size = Vector3(0.055, 0.085, 0.005)
+				fletch.mesh = fmesh
+				fletch.material_override = fletch_mat
+				fletch.position = Vector3(0, 0.20, 0)
+				if flip == 1:
+					fletch.rotation.y = PI * 0.5
+				arrow.add_child(fletch)
 
 
 func _pose_bone(idx: int, axis: Vector3, angle: float) -> void:
