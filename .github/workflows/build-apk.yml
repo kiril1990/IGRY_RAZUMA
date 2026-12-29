@@ -1,0 +1,110 @@
+name: Build Android APK (debug)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/a1ae6a67-vector]
+    paths:
+      - 'godot/**'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: arena/a1ae6a67-vector
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK (preinstalled on GitHub runners)
+        run: |
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT" || true
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools" || true
+          sdkmanager --list_installed | head -30 || true
+
+      - name: Install Godot editor and export templates
+        env:
+          GODOT_VERSION: 4.3-stable
+        run: |
+          mkdir -p "$RUNNER_TEMP/godot" "$RUNNER_TEMP/bin" "$HOME/.local/share/godot/export_templates/4.3.stable"
+          cd "$RUNNER_TEMP/godot"
+          curl -sSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" -o godot.zip
+          unzip -q godot.zip
+          ln -s "$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}_linux.x86_64" "$RUNNER_TEMP/bin/godot"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          curl -sSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz" -o templates.tpz
+          unzip -q templates.tpz
+          mv templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          godot --version
+
+      - name: Configure Godot editor settings (Android SDK + keystore)
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK=$SDK JAVA_HOME=$JAVA_HOME"
+          ls "$SDK" | head -20
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          if [ -f godot/debug.keystore ]; then
+            cp -f godot/debug.keystore "$HOME/.android/debug.keystore"
+          elif [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkey -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1 || true
+            cp -f "$HOME/.android/debug.keystore" godot/debug.keystore || true
+          fi
+          godot --headless --editor --quit --path godot >/dev/null 2>&1 || true
+          TRES="$HOME/.config/godot/editor_settings-4.3.tres"
+          ls -la "$HOME/.config/godot/" | head
+          setkey() { grep -q "^$1 = " "$TRES" && sed -i "s|^$1 = .*|$1 = \"$2\"|" "$TRES" || echo "$1 = \"$2\"" >> "$TRES"; }
+          setkey "export/android/android_sdk_path" "$SDK"
+          setkey "export/android/debug_keystore" "$HOME/.android/debug.keystore"
+          setkey "export/android/debug_keystore_pass" "android"
+          setkey "export/android/debug_user" "androiddebugkey"
+          setkey "export/android/release_keystore" "$HOME/.android/debug.keystore"
+          setkey "export/android/release_keystore_pass" "android"
+          setkey "export/android/release_user" "androiddebugkey"
+          setkey "export/android/java_sdk_path" "$JAVA_HOME"
+          paste -sd'~' "$TRES" | cut -c1-3000 > /tmp/tresblob.txt || true
+          echo "::notice title=EDITORCFG::$(cat /tmp/tresblob.txt 2>/dev/null)"
+          ls "$HOME/.local/share/godot/export_templates/4.3.stable/" | paste -sd'~' > /tmp/tplblob.txt || true
+          echo "::notice title=TEMPLATES::$(cat /tmp/tplblob.txt 2>/dev/null)"
+
+      - name: Import project
+        working-directory: godot
+        run: godot --headless --import
+
+      - name: Export APK
+        working-directory: godot
+        run: |
+          mkdir -p builds
+          set +e
+          godot --headless --export-debug "Android" "builds/igra-razuma-debug.apk" > export.log 2>&1
+          code=$?
+          tail -60 export.log
+          awk '/configuration errors/{f=1;next} f&&NF{print; c++} c>=14{exit}' export.log | while IFS= read -r line; do echo "::error::$line"; done || true
+          tail -25 export.log | while IFS= read -r line; do echo "::notice::$line"; done || true
+          paste -sd'~' export.log | cut -c1-14000 > /tmp/errblob.txt || true
+          echo "::error title=EXPORTLOG::$(cat /tmp/errblob.txt 2>/dev/null)"
+          exit $code
+
+      - name: Upload export log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: export-log
+          path: godot/export.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: igra-razuma-apk-debug
+          path: godot/builds/igra-razuma-debug.apk
+          if-no-files-found: error
