@@ -212,10 +212,17 @@ func _normalize() -> void:
 	if first or box.size.y <= 0.001:
 		return
 	var s: float = minf(TARGET_H / box.size.y, TARGET_W / maxf(box.size.x, 0.001))
-	_rig.scale = Vector3.ONE * s
 	var center: Vector3 = box.get_center()
-	_base_y = -box.position.y * s
-	_rig.position = Vector3(-center.x * s, _base_y, -center.z * s)
+	if species == "elf":
+		# Эльф выше и уже остальных героев: лёгкая вертикальная растяжка.
+		var hs := Vector3(s * 0.98, s * 1.05, s * 0.98)
+		_rig.scale = hs
+		_base_y = -box.position.y * hs.y
+		_rig.position = Vector3(-center.x * hs.x, _base_y, -center.z * hs.z)
+	else:
+		_rig.scale = Vector3.ONE * s
+		_base_y = -box.position.y * s
+		_rig.position = Vector3(-center.x * s, _base_y, -center.z * s)
 	_setup_clip()
 
 
