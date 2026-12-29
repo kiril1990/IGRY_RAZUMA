@@ -486,6 +486,13 @@ func _paint_mountains(t: float) -> void:
 		var apex_h: float = r * 2.4
 		var lean: float = (_hash01(cx * 0.37 + cy * 0.11) - 0.5) * 56.0
 		var apex := Vector2(cx + lean, base_y - apex_h)
+		# Вершина не должна уходить под озеро у подножия (пик слева внизу):
+		# опускаем апекс, пока он внутри эллипса озера с запасом.
+		var lake_c := Vector2(560, top + 640.0)
+		var guard: int = 0
+		while guard < 40 and pow((apex.x - lake_c.x) / 380.0, 2.0) + pow((apex.y - lake_c.y) / 100.0, 2.0) < 1.0:
+			apex.y += 8.0
+			guard += 1
 		var left := Vector2(cx - half_w, base_y)
 		var right := Vector2(cx + half_w, base_y)
 		var mid := Vector2(cx + half_w * 0.10, base_y)
