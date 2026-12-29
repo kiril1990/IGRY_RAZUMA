@@ -10,6 +10,10 @@ const GLB_HERO_SCRIPT = preload("res://scripts/glb_hero.gd")
 const FAIRY_GLB_PATH := "res://assets/models/fairy.glb"
 ## Пилот эльфа, сгенерированного из нашего портрета (рельеф + риг + клипы Pengcut).
 const ELF_GLB_PATH := "res://assets/models/elf.glb"
+## Готовый 2D спрайт-лист орка (walk/swim, см. orc_hero/). Если файла нет — 3D-орк.
+const ORC_SHEET_PATH := "res://assets/models/orc/hero.png"
+const ORC_WALK_RECTS := [Rect2(74, 54, 228, 272), Rect2(440, 54, 218, 272), Rect2(798, 54, 229, 272), Rect2(1152, 54, 224, 272), Rect2(1520, 54, 214, 272), Rect2(1876, 54, 229, 272)]
+const ORC_SWIM_RECTS := [Rect2(23, 493, 300, 173), Rect2(382, 494, 300, 172), Rect2(746, 496, 300, 170), Rect2(1096, 485, 300, 181), Rect2(1440, 470, 300, 196), Rect2(1806, 475, 300, 191)]
 
 var phase: float = 0.0
 var move_amt: float = 0.0
@@ -18,6 +22,7 @@ var char_id: String = "ork"
 var seed: float = 0.0
 var swimming: bool = false
 
+var orc_sprite: AnimatedSprite2D = null
 var hero: Node3D = null
 var hero_wrap: Node3D = null
 var hero_yaw: float = -0.3
@@ -45,8 +50,42 @@ func set_character(cid: String) -> void:
 
 
 ## Включить живого 3D-персонажа вместо картинки (вызывается из main.gd для всех героев).
+func _add_orc_anim(frames: SpriteFrames, tex: Texture2D, anim: StringName, rects: Array, fps: float) -> void:
+	frames.add_animation(anim)
+	frames.set_animation_speed(anim, fps)
+	frames.set_animation_loop(anim, true)
+	for r in rects:
+		var at := AtlasTexture.new()
+		at.atlas = tex
+		at.region = r
+		frames.add_frame(anim, at)
+
+
+func _setup_sprite_orc() -> bool:
+	if orc_sprite != null:
+		return true
+	var tex: Texture2D = load(ORC_SHEET_PATH) as Texture2D
+	if tex == null:
+		return false
+	var frames := SpriteFrames.new()
+	_add_orc_anim(frames, tex, &"walk", ORC_WALK_RECTS, 10.0)
+	_add_orc_anim(frames, tex, &"swim", ORC_SWIM_RECTS, 8.0)
+	orc_sprite = AnimatedSprite2D.new()
+	orc_sprite.sprite_frames = frames
+	orc_sprite.offset = Vector2(0, -156)
+	orc_sprite.scale = Vector2(0.58, 0.58)
+	add_child(orc_sprite)
+	orc_sprite.play(&"walk")
+	orc_sprite.speed_scale = 0.0
+	orc_sprite.frame = 0
+	sprite.visible = false
+	return true
+
+
 func setup_3d_view(cid: String) -> void:
 	char_id = cid
+	if cid == "ork" and ResourceLoader.exists(ORC_SHEET_PATH) and _setup_sprite_orc():
+		return
 	var vp := SubViewport.new()
 	vp.size = Vector2i(300, 300)
 	vp.transparent_bg = true
@@ -127,6 +166,25 @@ func _process(delta: float) -> void:
 	if char_id == "fairy":
 		hover = -(26.0 + sin(t * 3.0 + seed) * 3.0)
 	sprite.offset = Vector2(0, bob + hover)
+
+	if orc_sprite != null:
+		# Спрайт-орк: walk на земле (на месте — первый кадр), swim в воде всегда.
+		var sink: float = 70.0 if swimming else 0.0
+		orc_sprite.offset = Vector2(0, -156.0 + bob + sink)
+		orc_sprite.flip_h = face < 0
+		if swimming:
+			if orc_sprite.animation != &"swim":
+				orc_sprite.play(&"swim")
+			orc_sprite.speed_scale = 0.7 + 0.5 * move_amt
+		elif move_amt > 0.05:
+			if orc_sprite.animation != &"walk":
+				orc_sprite.play(&"walk")
+			orc_sprite.speed_scale = 0.55 + 0.75 * move_amt
+		else:
+			if orc_sprite.animation != &"walk":
+				orc_sprite.play(&"walk")
+			orc_sprite.speed_scale = 0.0
+			orc_sprite.frame = 0
 
 	if hero != null:
 		# Скорость ходьбы/полёта/прыжков — от реального движения по карте.
