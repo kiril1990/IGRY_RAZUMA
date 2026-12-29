@@ -228,60 +228,93 @@ func _setup_clip() -> void:
 
 func _wing_material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.72, 0.9, 1.0, 0.5)
+	# Розовая мембрана: прозрачность 90% (alpha 0.10); розовое свечение нужно,
+	# чтобы почти невидимые крылья всё же читались на любом фоне зоны.
+	m.albedo_color = Color(1.0, 0.55, 0.78, 0.10)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.roughness = 0.25
-	m.metallic = 0.1
+	m.roughness = 0.18
+	m.metallic = 0.25
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.55, 0.78)
+	m.emission_energy_multiplier = 0.45
 	return m
 
 
 func _gold_material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.95, 0.78, 0.3)
+	m.albedo_color = Color(1.0, 0.80, 0.55, 0.5)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.roughness = 0.35
-	m.metallic = 0.8
+	m.metallic = 0.6
 	return m
 
 
-func _make_wing(side: float, pivot: Node3D, mat: Material, gold: Material) -> void:
-	var sm := SphereMesh.new()
-	sm.radius = 0.5
-	sm.height = 1.0
-	sm.radial_segments = 20
-	sm.rings = 10
-	var upper := MeshInstance3D.new()
-	upper.mesh = sm
-	upper.material_override = mat
-	upper.position = Vector3(side * 0.82, 0.3, 0.05)
-	upper.scale = Vector3(1.55, 0.72, 0.07)
-	upper.rotation.z = side * 0.32
-	pivot.add_child(upper)
-	var lower := MeshInstance3D.new()
-	lower.mesh = sm
-	lower.material_override = mat
-	lower.position = Vector3(side * 0.58, -0.22, 0.07)
-	lower.scale = Vector3(1.0, 0.5, 0.07)
-	lower.rotation.z = -side * 0.38
-	pivot.add_child(lower)
+func _wing_lobe(parent: Node3D, side: float, outline: Array, center: Vector3, mat: Material) -> void:
+	# Контур сглаживается одним проходом Чаикина — каплевидный силуэт без углов,
+	# веер из центра доли. Раньше крылья были сплющенными сферами («пластинки»).
+	var pts: Array = []
+	var n: int = outline.size()
+	for i in range(n):
+		var p1: Vector3 = outline[i]
+		var p2: Vector3 = outline[(i + 1) % n]
+		pts.append(p1 * 0.75 + p2 * 0.25)
+		pts.append(p1 * 0.25 + p2 * 0.75)
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var c := Vector3(side * center.x, center.y, center.z)
+	for i in range(pts.size()):
+		var a: Vector3 = pts[i]
+		var b: Vector3 = pts[(i + 1) % pts.size()]
+		verts.append(c)
+		verts.append(Vector3(side * a.x, a.y, a.z))
+		verts.append(Vector3(side * b.x, b.y, b.z))
+		for k in range(3):
+			norms.append(Vector3(0, 0, 1))
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	mi.material_override = mat
+	parent.add_child(mi)
+
+
+func _wing_vein(parent: Node3D, side: float, end: Vector3, radius: float, mat: Material) -> void:
+	var start := Vector3(side * 0.04, 0.02, -0.04)
+	var e := Vector3(side * end.x, end.y, end.z)
+	var dir: Vector3 = e - start
+	var vlen: float = dir.length()
 	var cm := CapsuleMesh.new()
-	cm.radius = 0.014
-	cm.height = 1.5
-	var vein1 := MeshInstance3D.new()
-	vein1.mesh = cm
-	vein1.material_override = gold
-	vein1.position = Vector3(side * 0.75, 0.3, 0.09)
-	vein1.rotation.z = -side * 1.25
-	pivot.add_child(vein1)
-	var cm2 := CapsuleMesh.new()
-	cm2.radius = 0.011
-	cm2.height = 1.0
-	var vein2 := MeshInstance3D.new()
-	vein2.mesh = cm2
-	vein2.material_override = gold
-	vein2.position = Vector3(side * 0.52, -0.2, 0.11)
-	vein2.rotation.z = -side * 1.95
-	pivot.add_child(vein2)
+	cm.radius = radius
+	cm.height = vlen * 0.92
+	var vein := MeshInstance3D.new()
+	vein.mesh = cm
+	vein.material_override = mat
+	vein.position = (start + e) * 0.5 + Vector3(0, 0, -0.012)
+	vein.rotation.z = atan2(dir.y, dir.x) - PI * 0.5
+	parent.add_child(vein)
+
+
+func _make_wing(side: float, pivot: Node3D, mat: Material, gold: Material) -> void:
+	var upper: Array = [
+		Vector3(0.00, 0.02, -0.02), Vector3(0.22, 0.21, -0.04), Vector3(0.52, 0.37, -0.08),
+		Vector3(0.84, 0.44, -0.12), Vector3(1.08, 0.34, -0.16), Vector3(1.10, 0.18, -0.16),
+		Vector3(0.86, 0.05, -0.12), Vector3(0.54, -0.02, -0.08), Vector3(0.24, -0.03, -0.04),
+	]
+	var lower: Array = [
+		Vector3(0.02, -0.05, -0.02), Vector3(0.26, -0.16, -0.06), Vector3(0.50, -0.24, -0.09),
+		Vector3(0.70, -0.21, -0.11), Vector3(0.72, -0.10, -0.10), Vector3(0.48, -0.04, -0.07),
+		Vector3(0.24, -0.02, -0.04),
+	]
+	_wing_lobe(pivot, side, upper, Vector3(0.18, 0.08, -0.05), mat)
+	_wing_lobe(pivot, side, lower, Vector3(0.22, -0.12, -0.06), mat)
+	_wing_vein(pivot, side, Vector3(1.00, 0.36, -0.15), 0.0075, gold)
+	_wing_vein(pivot, side, Vector3(1.04, 0.16, -0.15), 0.006, gold)
+	_wing_vein(pivot, side, Vector3(0.66, -0.20, -0.10), 0.006, gold)
 
 
 func _add_procedural_wings() -> void:
