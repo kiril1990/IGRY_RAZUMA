@@ -39,6 +39,9 @@ var hero_yaw: float = -0.3
 var hero_pitch: float = 0.0
 var hero_wrap_x: float = 0.0
 var hero_wrap_y: float = 0.0
+var _prev_pos: Vector2 = Vector2.ZERO
+var _pos_init: bool = false
+var _fairy_heading_yaw: float = 0.0
 
 @onready var sprite: Sprite2D = $Sprite
 
@@ -346,10 +349,24 @@ func _process(delta: float) -> void:
 		hero.set("move_amount", move_amt * 1.6)
 		if char_id != "ork":
 			hero.set("swimming", swimming)
-		# Морда всегда к камере (лёгкий разворот в сторону движения), спиной не стоят.
+		# Направление по карте — из фактического сдвига позиции за кадр
+		# (узел двигает main.gd), а не только по знаку face влево/вправо.
+		var pos_delta := Vector2.ZERO
+		if not _pos_init:
+			_prev_pos = position
+			_pos_init = true
+		else:
+			pos_delta = position - _prev_pos
+			_prev_pos = position
+		var moving_on_map: bool = pos_delta.length() > 0.05 and move_amt > 0.05
+		if char_id == "fairy" and pos_delta.length() > 0.05:
+			_fairy_heading_yaw = -atan2(pos_delta.x, pos_delta.y)
+		# Прочие герои: морда к камере с лёгким разворотом в сторону движения.
+		# Фея в движении разворачивается лицом по вектору полёта, иначе на
+		# вертикальных отрезках летит спиной вперёд; на месте — снова к камере.
 		var target_yaw: float = 0.32 if face < 0 else -0.32
 		if char_id == "fairy":
-			target_yaw = 0.5 if face < 0 else -0.5
+			target_yaw = _fairy_heading_yaw if (moving_on_map or move_amt > 0.25) else (0.5 if face < 0 else -0.5)
 		var target_wrap_x: float = 0.0
 		var target_wrap_y: float = 0.0
 		if swimming and char_id != "fairy":
