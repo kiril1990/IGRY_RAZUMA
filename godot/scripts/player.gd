@@ -32,6 +32,7 @@ var orc_sprite: AnimatedSprite2D = null
 var orc_puppet: Node2D = null
 var orc_frames_sprite: AnimatedSprite2D = null
 var orc_foam: Sprite2D = null
+var orc_shadow: Sprite2D = null
 var hero: Node3D = null
 var hero_wrap: Node3D = null
 var hero_yaw: float = -0.3
@@ -70,17 +71,51 @@ func _add_orc_anim(frames: SpriteFrames, tex: Texture2D, anim: StringName, rects
 		frames.add_frame(anim, at)
 
 
+func _hash1(n: float) -> float:
+	var v: float = sin(n * 127.1 + 311.7) * 43758.5453
+	return v - floor(v)
+
+
+func _make_shadow_texture() -> Texture2D:
+	var img := Image.create(128, 32, false, Image.FORMAT_RGBA8)
+	for y in range(32):
+		for x in range(128):
+			var dx: float = float(x - 64) / 62.0
+			var dy: float = float(y - 16) / 14.0
+			var d: float = dx * dx + dy * dy
+			var a: float = clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(0, 0, 0, a * a * 0.8))
+	return ImageTexture.create_from_image(img)
+
+
+## Пена из отдельных пятен-кружков с разрывами (не кольцо-обруч), передняя
+## дуга ярче задней — так линия воды читается объёмнее.
 func _make_foam_texture() -> Texture2D:
-	var img := Image.create(160, 36, false, Image.FORMAT_RGBA8)
-	for y in range(36):
-		for x in range(160):
-			var dx: float = float(x - 80) / 76.0
-			var dy: float = float(y - 18) / 15.0
-			var d: float = sqrt(dx * dx + dy * dy)
-			var ring: float = clampf(1.0 - absf(d - 0.78) / 0.24, 0.0, 1.0)
-			var n: float = 0.5 + 0.5 * sin(float(x) * 12.9898 + float(y) * 78.233) * sin(float(x) * 3.7 - float(y) * 9.1)
-			ring *= 0.35 + 0.65 * n
-			img.set_pixel(x, y, Color(0.92, 0.97, 1.0, ring * 0.85))
+	var img := Image.create(180, 44, false, Image.FORMAT_RGBA8)
+	for k in range(40):
+		var fk: float = float(k)
+		if _hash1(fk) < 0.30:
+			continue
+		var ang: float = TAU * fk / 40.0
+		var cx: float = 90.0 + cos(ang) * 82.0
+		var cy: float = 22.0 + sin(ang) * 17.0
+		var rad: float = 3.0 + 5.0 * _hash1(fk + 50.0)
+		var base_a: float = (0.30 + 0.70 * maxf(sin(ang), 0.0)) * (0.45 + 0.55 * _hash1(fk + 90.0))
+		var x0: int = maxi(int(cx - rad - 2.0), 0)
+		var x1: int = mini(int(cx + rad + 2.0), 179)
+		var y0: int = maxi(int(cy - rad - 2.0), 0)
+		var y1: int = mini(int(cy + rad + 2.0), 43)
+		for y in range(y0, y1 + 1):
+			for x in range(x0, x1 + 1):
+				var ddx: float = float(x) - cx
+				var ddy: float = float(y) - cy
+				var dd: float = sqrt(ddx * ddx + ddy * ddy) / rad
+				if dd >= 1.0:
+					continue
+				var al: float = base_a * (1.0 - dd)
+				var cur: Color = img.get_pixel(x, y)
+				if al > cur.a:
+					img.set_pixel(x, y, Color(0.93, 0.97, 1.0, al))
 	return ImageTexture.create_from_image(img)
 
 
@@ -100,18 +135,25 @@ func _setup_frames_orc() -> bool:
 	frames.set_animation_loop(&"swim", true)
 	for i in range(4):
 		frames.add_frame(&"swim", load(ORC_FRAMES_DIR + "swim%d.png" % i) as Texture2D)
+	orc_shadow = Sprite2D.new()
+	orc_shadow.texture = _make_shadow_texture()
+	orc_shadow.position = Vector2(0, 3)
+	orc_shadow.scale = Vector2(0.95, 0.62)
+	orc_shadow.z_index = -1
+	add_child(orc_shadow)
 	orc_frames_sprite = AnimatedSprite2D.new()
 	orc_frames_sprite.sprite_frames = frames
 	orc_frames_sprite.offset = Vector2(0, -136)
-	orc_frames_sprite.scale = Vector2(0.58, 0.58)
+	# Рост как у остальных героев (канон кат-аута 118px): 272*0.44 ≈ 120px.
+	orc_frames_sprite.scale = Vector2(0.44, 0.44)
 	add_child(orc_frames_sprite)
 	orc_frames_sprite.play(&"walk")
 	orc_frames_sprite.speed_scale = 0.0
 	orc_frames_sprite.frame = 0
 	orc_foam = Sprite2D.new()
 	orc_foam.texture = _make_foam_texture()
-	orc_foam.position = Vector2(0, 18)
-	orc_foam.scale = Vector2(1.25, 1.25)
+	orc_foam.position = Vector2(0, 14)
+	orc_foam.scale = Vector2(0.85, 0.85)
 	orc_foam.visible = false
 	add_child(orc_foam)
 	sprite.visible = false
@@ -245,6 +287,13 @@ func _process(delta: float) -> void:
 		# Рисованные кадры: walk по земле, swim в воде; offset якорит стопы/тело.
 		orc_frames_sprite.offset = Vector2(0, (12.0 if swimming else -136.0) + bob)
 		orc_frames_sprite.flip_h = face < 0
+		orc_frames_sprite.rotation = 0.0 if swimming else 0.022 * sin(phase) * move_amt
+		if orc_shadow != null:
+			var lift: float = absf(sin(phase)) * move_amt
+			var ssc: float = 1.0 - 0.12 * lift
+			orc_shadow.scale = Vector2(0.95 * ssc, 0.62 * ssc)
+			orc_shadow.modulate.a = 0.85 - 0.3 * lift
+			orc_shadow.visible = not swimming
 		if swimming:
 			if orc_frames_sprite.animation != &"swim":
 				orc_frames_sprite.play(&"swim")
@@ -261,9 +310,9 @@ func _process(delta: float) -> void:
 		if orc_foam != null:
 			orc_foam.visible = swimming
 			if swimming:
-				orc_foam.position = Vector2(0, 18.0 + sin(t * 5.3 + seed) * 2.0)
-				var fscale: float = 1.25 + 0.1 * sin(t * 7.0 + seed)
-				orc_foam.scale = Vector2(fscale, 1.25)
+				orc_foam.position = Vector2(0, 14.0 + sin(t * 5.3 + seed) * 2.0)
+				var fscale: float = 0.85 + 0.07 * sin(t * 7.0 + seed)
+				orc_foam.scale = Vector2(fscale, 0.85)
 
 	if orc_puppet != null:
 		# Кукла-орк: поза считается от фазы скорости/воды в orc_puppet.gd.
