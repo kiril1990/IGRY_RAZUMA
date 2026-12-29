@@ -1,0 +1,101 @@
+[gd_resource type="SpriteFrames" load_steps=14 format=3]
+
+[ext_resource type="Texture2D" path="res://hero.png" id="1_hero"]
+
+[sub_resource type="AtlasTexture" id="atlas_walk_0"]
+atlas = ExtResource("1_hero")
+region = Rect2(74, 54, 228, 272)
+
+[sub_resource type="AtlasTexture" id="atlas_walk_1"]
+atlas = ExtResource("1_hero")
+region = Rect2(440, 54, 218, 272)
+
+[sub_resource type="AtlasTexture" id="atlas_walk_2"]
+atlas = ExtResource("1_hero")
+region = Rect2(798, 54, 229, 272)
+
+[sub_resource type="AtlasTexture" id="atlas_walk_3"]
+atlas = ExtResource("1_hero")
+region = Rect2(1152, 54, 224, 272)
+
+[sub_resource type="AtlasTexture" id="atlas_walk_4"]
+atlas = ExtResource("1_hero")
+region = Rect2(1520, 54, 214, 272)
+
+[sub_resource type="AtlasTexture" id="atlas_walk_5"]
+atlas = ExtResource("1_hero")
+region = Rect2(1876, 54, 229, 272)
+
+[sub_resource type="AtlasTexture" id="atlas_swim_0"]
+atlas = ExtResource("1_hero")
+region = Rect2(23, 493, 300, 173)
+
+[sub_resource type="AtlasTexture" id="atlas_swim_1"]
+atlas = ExtResource("1_hero")
+region = Rect2(382, 494, 300, 172)
+
+[sub_resource type="AtlasTexture" id="atlas_swim_2"]
+atlas = ExtResource("1_hero")
+region = Rect2(746, 496, 300, 170)
+
+[sub_resource type="AtlasTexture" id="atlas_swim_3"]
+atlas = ExtResource("1_hero")
+region = Rect2(1096, 485, 300, 181)
+
+[sub_resource type="AtlasTexture" id="atlas_swim_4"]
+atlas = ExtResource("1_hero")
+region = Rect2(1440, 470, 300, 196)
+
+[sub_resource type="AtlasTexture" id="atlas_swim_5"]
+atlas = ExtResource("1_hero")
+region = Rect2(1806, 475, 300, 191)
+
+[resource]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("atlas_walk_0")
+}, {
+"duration": 1.0,
+"texture": SubResource("atlas_walk_1")
+}, {
+"duration": 1.0,
+"texture": SubResource("atlas_walk_2")
+}, {
+"duration": 1.0,
+"texture": SubResource("atlas_walk_3")
+}, {
+"duration": 1.0,
+"texture": SubResource("atlas_walk_4")
+}, {
+"duration": 1.0,
+"texture": SubResource("atlas_walk_5")
+}],
+"loop": true,
+"name": &"walk",
+"speed": 10.0
+},
+{
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("atlas_swim_0")
+}, {
+"duration": 1.0,
+"texture": SubResource("atlas_swim_1")
+}, {
+"duration": 1.0,
+"texture": SubResource("atlas_swim_2")
+}, {
+"duration": 1.0,
+"texture": SubResource("atlas_swim_3")
+}, {
+"duration": 1.0,
+"texture": SubResource("atlas_swim_4")
+}, {
+"duration": 1.0,
+"texture": SubResource("atlas_swim_5")
+}],
+"loop": true,
+"name": &"swim",
+"speed": 8.0
+}]
