@@ -8,7 +8,7 @@ const HERO_SCRIPT = preload("res://scripts/hero3d.gd")
 const GLB_HERO_SCRIPT = preload("res://scripts/glb_hero.gd")
 ## Пилот готовой GLB-модели феи (Pengcut, CC BY). Если файла нет — процедурная фея.
 const FAIRY_GLB_PATH := "res://assets/models/fairy.glb"
-## Пилот эльфа, сгенерированного из нашего портрета (рельеф + риг + клипы Pengcut).
+## Готовая GLB-модель эльфа Pengcut (Elf carrying presents, CC BY, рестайл в README).
 const ELF_GLB_PATH := "res://assets/models/elf.glb"
 const ORK_GLB_PATH := "res://assets/models/ork.glb"
 const MERMAID_GLB_PATH := "res://assets/models/mermaid.glb"
@@ -368,7 +368,9 @@ func _process(delta: float) -> void:
 			_prev_pos = position
 		var moving_on_map: bool = pos_delta.length() > 0.05 and move_amt > 0.05
 		if char_id == "fairy" and pos_delta.length() > 0.05:
-			_fairy_heading_yaw = -atan2(pos_delta.x, pos_delta.y)
+			# Знак «+»: камера SubViewport смотрит с -Z, поэтому экранное
+			# вправо — это -X мира; с минусом фея летела спиной вперёд влево/вправо.
+			_fairy_heading_yaw = atan2(pos_delta.x, pos_delta.y)
 		# Прочие герои: морда к камере с лёгким разворотом в сторону движения.
 		# Фея в движении разворачивается лицом по вектору полёта, иначе на
 		# вертикальных отрезках летит спиной вперёд; на месте — снова к камере.

@@ -319,7 +319,7 @@ func _rebuild_player_cards() -> void:
 	var cell_h: float = (avail_h - sep * float(rows - 1)) / float(rows)
 	var side: float = clampf(minf(cell_w, cell_h), 150.0, 1200.0)
 	var fs: float = clampf(side / 340.0, 0.85, 1.8)
-	var tex_h: float = clampf(side * 0.34, 64.0, 340.0)
+	var tex_h: float = clampf(side * 0.40, 72.0, 360.0)
 	for i in range(player_count):
 		var gender: int = int(player_genders[i])
 		var card := PanelContainer.new()
@@ -360,7 +360,7 @@ func _rebuild_player_cards() -> void:
 				continue
 			var cid: String = String(c["id"])
 			var panel := PanelContainer.new()
-			panel.custom_minimum_size = Vector2(0, tex_h + 40.0 * fs)
+			panel.custom_minimum_size = Vector2(maxf(side * 0.34, 80.0), tex_h + 40.0 * fs)
 			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			panel.add_theme_stylebox_override("panel", _choice_style(cid == String(player_chars[i])))
@@ -369,8 +369,13 @@ func _rebuild_player_cards() -> void:
 			inner.add_theme_constant_override("separation", 4)
 			panel.add_child(inner)
 			var tex := TextureRect.new()
-			tex.texture = load("res://assets/%s.jpg" % cid) as Texture2D
-			tex.custom_minimum_size = Vector2(40, tex_h)
+			# Портрет обязателен: если JPG не загрузился — кат-аут персонажа.
+			var img: Texture2D = load("res://assets/%s.jpg" % cid) as Texture2D
+			if img == null or img.get_height() <= 0:
+				img = load("res://assets/%s-cutout.png" % cid) as Texture2D
+			tex.texture = img
+			tex.custom_minimum_size = Vector2(maxf(side * 0.30, 40.0), tex_h)
+			tex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			tex.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -379,6 +384,10 @@ func _rebuild_player_cards() -> void:
 			var click := Button.new()
 			click.flat = true
 			click.focus_mode = Control.FOCUS_NONE
+			# Прозрачная кнопка поверх портрета: не перекрывает картинку героя.
+			var clear_sb := _style(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 0)
+			for st_name in ["normal", "hover", "pressed", "focus", "disabled"]:
+				click.add_theme_stylebox_override(st_name, clear_sb)
 			click.pressed.connect(Callable(self, "_on_char_selected").bind(i, cid))
 			panel.add_child(click)
 			var nm := _label(String(c["name"]), int(17.0 * fs))

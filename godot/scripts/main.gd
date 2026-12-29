@@ -455,15 +455,21 @@ func _paint_desert(t: float) -> void:
 
 
 func _mountain_list() -> Array:
-	# Пики горной зоны: [центр коллизии x, y, радиус]. Центры стоят между
-	# рядами/колонками камней зоны, поэтому все камни достижимы, а проход
-	# сквозь зону — только в промежутках между пиками (проверено BFS).
+	# Пики горной зоны: [x, y, радиус коллизии, радиус рисунка].
+	# Центры — строго между рядами и колонками камней (y 218/416/624/832 —
+	# середины между рядами змейки). Прямые отрезки камень->камень идут вдоль
+	# рядов и у поворотов; дистанция от центров до них 87-108 px, поэтому
+	# радиусы коллизии <=68 (плюс 14 запаса игрока в _collides) оставляют
+	# каждую прямую тропу свободной: минимальный просвет 13 px (проверено
+	# геометрией по фактическим координатам камней с джиттером).
+	# Рисунок пика крупнее коллизии, но треугольник целиком в полосе между
+	# соседними рядами: апекс и основание не достают до троп (см. _paint_mountains).
 	var top: float = zone_top(1)
 	return [
-		[432.0, top + 208.0, 140.0], [1200.0, top + 208.0, 145.0], [1968.0, top + 208.0, 140.0],
-		[816.0, top + 416.0, 145.0], [1584.0, top + 416.0, 150.0],
-		[1200.0, top + 624.0, 145.0], [1968.0, top + 624.0, 140.0],
-		[432.0, top + 832.0, 140.0], [1200.0, top + 832.0, 145.0], [1968.0, top + 832.0, 135.0],
+		[432.0, top + 218.0, 60.0, 148.0], [1200.0, top + 218.0, 62.0, 158.0], [1968.0, top + 218.0, 60.0, 146.0],
+		[816.0, top + 416.0, 66.0, 142.0], [1584.0, top + 416.0, 68.0, 152.0],
+		[1200.0, top + 624.0, 68.0, 150.0], [1968.0, top + 624.0, 68.0, 140.0],
+		[432.0, top + 832.0, 68.0, 146.0], [1200.0, top + 832.0, 68.0, 154.0], [1968.0, top + 832.0, 68.0, 138.0],
 	]
 
 
@@ -481,9 +487,12 @@ func _paint_mountains(t: float) -> void:
 		var cx: float = float(m[0])
 		var cy: float = float(m[1])
 		var r: float = float(m[2])
-		var half_w: float = r * 1.95
-		var base_y: float = cy + r * 0.95
-		var apex_h: float = r * 2.4
+		var vr: float = float(m[3]) if m.size() > 3 else r * 2.2
+		# Геометрия рисунка: треугольник вписан в полосу между рядами камней
+		# (ряды в ±87 px от центра): основание +0.52*vr, апекс -0.50*vr.
+		var half_w: float = vr * 1.30
+		var base_y: float = cy + vr * 0.52
+		var apex_h: float = vr * 1.02
 		var lean: float = (_hash01(cx * 0.37 + cy * 0.11) - 0.5) * 56.0
 		var apex := Vector2(cx + lean, base_y - apex_h)
 		# Вершина не должна уходить под озеро у подножия (пик слева внизу):
@@ -496,7 +505,7 @@ func _paint_mountains(t: float) -> void:
 		var left := Vector2(cx - half_w, base_y)
 		var right := Vector2(cx + half_w, base_y)
 		var mid := Vector2(cx + half_w * 0.10, base_y)
-		_ellipse(Vector2(cx, base_y + 8.0), half_w * 1.04, half_w * 0.17, Color(0, 0, 0, 0.18))
+		_ellipse(Vector2(cx, base_y + 8.0), half_w * 1.04, half_w * 0.13, Color(0, 0, 0, 0.18))
 		_poly([left, apex, mid], Color("#46527a"))
 		_poly([mid, apex, right], Color("#6d7fa8"))
 		_poly([apex, mid, Vector2(cx - half_w * 0.18, base_y)], Color(0.23, 0.27, 0.42, 0.55))
@@ -735,6 +744,14 @@ func _draw() -> void:
 		var sp2: Vector2 = stones[i]
 		draw_line(prev, sp2, Color(0.55, 0.42, 0.28, 0.35), 15.0)
 		prev = sp2
+	# Горная зона: тропа камень->камень (31..60 + вход/выход) — широкая светлая,
+	# пики стоят между рядами и её не перекрывают, маршрут читается сразу.
+	var mprev: Vector2 = stones[29]
+	for i in range(30, 61):
+		var msp: Vector2 = stones[i]
+		draw_line(mprev, msp, Color(0.80, 0.70, 0.50, 0.50), 26.0)
+		draw_line(mprev, msp, Color(0.93, 0.84, 0.62, 0.85), 11.0)
+		mprev = msp
 	# Растения, постройки и живые существа (между землёй и камнями)
 	for pr in props:
 		_draw_prop(pr, t)
@@ -819,7 +836,10 @@ func _scenery_pos_ok(pos: Vector2, min_prop_dist: float) -> bool:
 		if pos.distance_to(st) < 140.0:
 			return false
 	for m in _mountain_list():
-		if pos.distance_to(Vector2(float(m[0]), float(m[1]))) < float(m[2]) + 46.0:
+		var mr: float = float(m[2])
+		if m.size() > 3:
+			mr = float(m[3]) * 1.30
+		if pos.distance_to(Vector2(float(m[0]), float(m[1]))) < mr + 18.0:
 			return false
 	var prev: Vector2 = camp
 	for i in range(stones.size()):
@@ -941,7 +961,10 @@ func _random_home(ctype: String, zi: int, srng: RandomNumberGenerator) -> Vector
 				break
 		if ok and zi == 1:
 			for m in _mountain_list():
-				if pos.distance_to(Vector2(float(m[0]), float(m[1]))) < float(m[2]) + 30.0:
+				var mr: float = float(m[2])
+				if m.size() > 3:
+					mr = float(m[3]) * 1.30
+				if pos.distance_to(Vector2(float(m[0]), float(m[1]))) < mr + 12.0:
 					ok = false
 					break
 		if ok and ctype != "fish" and _in_water(ctype, pos):

@@ -197,7 +197,7 @@ func _normalize() -> void:
 	var first: bool = true
 	for node in find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
-		if mi == null:
+		if mi == null or not mi.visible:
 			continue
 		var a: AABB = mi.global_transform * mi.get_aabb()
 		if first:
@@ -448,26 +448,6 @@ func _add_fairy_accessories() -> void:
 		att2.transform = Transform3D(
 			Basis(Vector3(-0.0582, -0.9975, -0.0408), Vector3(0.7606, -0.0708, 0.6453), Vector3(-0.6466, 0.0065, 0.7628)),
 			Vector3(-0.0073, -0.0001, 0.0131))
-		var gold := _gold_material()
-		var handle_mi := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.006
-		cyl.bottom_radius = 0.0085
-		cyl.height = 0.24
-		handle_mi.mesh = cyl
-		handle_mi.material_override = gold
-		handle_mi.position = Vector3(0, 0.03, 0)
-		att2.add_child(handle_mi)
-		var guard := MeshInstance3D.new()
-		var tor := TorusMesh.new()
-		tor.inner_radius = 0.011
-		tor.outer_radius = 0.02
-		guard.mesh = tor
-		guard.material_override = gold
-		guard.position = Vector3(0, 0.135, 0)
-		att2.add_child(guard)
-		var star_mi := MeshInstance3D.new()
-		star_mi.mesh = _star_mesh()
 		var star_mat := StandardMaterial3D.new()
 		star_mat.albedo_color = Color(1.0, 0.78, 0.45)
 		star_mat.roughness = 0.25
@@ -476,8 +456,21 @@ func _add_fairy_accessories() -> void:
 		star_mat.emission_enabled = true
 		star_mat.emission = Color(1.0, 0.72, 0.35)
 		star_mat.emission_energy_multiplier = 0.7
+		# Короткая золотая ручка почти вся в кулаке: длинная прозрачная
+		# ручка с тором-«гардом» читалась висячим колчаном у руки.
+		var handle_mi := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.007
+		cyl.bottom_radius = 0.009
+		cyl.height = 0.10
+		handle_mi.mesh = cyl
+		handle_mi.material_override = star_mat
+		handle_mi.position = Vector3(0, 0.045, 0)
+		att2.add_child(handle_mi)
+		var star_mi := MeshInstance3D.new()
+		star_mi.mesh = _star_mesh()
 		star_mi.material_override = star_mat
-		star_mi.position = Vector3(0, 0.205, 0)
+		star_mi.position = Vector3(0, 0.16, 0)
 		att2.add_child(star_mi)
 		var core := MeshInstance3D.new()
 		var csm := SphereMesh.new()
@@ -495,7 +488,7 @@ func _add_fairy_accessories() -> void:
 		core_mat.emission = Color(1.0, 0.62, 0.80)
 		core_mat.emission_energy_multiplier = 0.8
 		core.material_override = core_mat
-		core.position = Vector3(0, 0.205, 0)
+		core.position = Vector3(0, 0.16, 0)
 		att2.add_child(core)
 
 
