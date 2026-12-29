@@ -10,6 +10,10 @@ const GLB_HERO_SCRIPT = preload("res://scripts/glb_hero.gd")
 const FAIRY_GLB_PATH := "res://assets/models/fairy.glb"
 ## Пилот эльфа, сгенерированного из нашего портрета (рельеф + риг + клипы Pengcut).
 const ELF_GLB_PATH := "res://assets/models/elf.glb"
+## Кукла-орк со скелетом из одного кадра листа (orc_puppet.gd + parts/).
+## Если частей нет — спрайт-лист, если и его нет — процедурный 3D-орк.
+const ORC_PUPPET_SCRIPT = preload("res://scripts/orc_puppet.gd")
+const ORC_PART_TORSO := "res://assets/models/orc/parts/torso.png"
 ## Готовый 2D спрайт-лист орка (walk/swim, см. orc_hero/). Если файла нет — 3D-орк.
 const ORC_SHEET_PATH := "res://assets/models/orc/hero.png"
 const ORC_WALK_RECTS := [Rect2(74, 54, 228, 272), Rect2(440, 54, 218, 272), Rect2(798, 54, 229, 272), Rect2(1152, 54, 224, 272), Rect2(1520, 54, 214, 272), Rect2(1876, 54, 229, 272)]
@@ -23,6 +27,7 @@ var seed: float = 0.0
 var swimming: bool = false
 
 var orc_sprite: AnimatedSprite2D = null
+var orc_puppet: Node2D = null
 var hero: Node3D = null
 var hero_wrap: Node3D = null
 var hero_yaw: float = -0.3
@@ -61,6 +66,19 @@ func _add_orc_anim(frames: SpriteFrames, tex: Texture2D, anim: StringName, rects
 		frames.add_frame(anim, at)
 
 
+func _setup_puppet_orc() -> bool:
+	if orc_puppet != null:
+		return true
+	if not ResourceLoader.exists(ORC_PART_TORSO):
+		return false
+	orc_puppet = Node2D.new()
+	orc_puppet.set_script(ORC_PUPPET_SCRIPT)
+	orc_puppet.scale = Vector2(0.58, 0.58)
+	add_child(orc_puppet)
+	sprite.visible = false
+	return true
+
+
 func _setup_sprite_orc() -> bool:
 	if orc_sprite != null:
 		return true
@@ -84,6 +102,8 @@ func _setup_sprite_orc() -> bool:
 
 func setup_3d_view(cid: String) -> void:
 	char_id = cid
+	if cid == "ork" and _setup_puppet_orc():
+		return
 	if cid == "ork" and ResourceLoader.exists(ORC_SHEET_PATH) and _setup_sprite_orc():
 		return
 	var vp := SubViewport.new()
@@ -166,6 +186,14 @@ func _process(delta: float) -> void:
 	if char_id == "fairy":
 		hover = -(26.0 + sin(t * 3.0 + seed) * 3.0)
 	sprite.offset = Vector2(0, bob + hover)
+
+	if orc_puppet != null:
+		# Кукла-орк: поза считается от фазы скорости/воды в orc_puppet.gd.
+		var sink_p: float = 42.0 if swimming else 0.0
+		orc_puppet.position = Vector2(0, bob + sink_p)
+		var sx: float = -0.58 if face < 0 else 0.58
+		orc_puppet.scale = Vector2(sx, 0.58)
+		orc_puppet.call("set_pose", delta, move_amt, swimming)
 
 	if orc_sprite != null:
 		# Спрайт-орк: walk на земле (на месте — первый кадр), swim в воде всегда.
