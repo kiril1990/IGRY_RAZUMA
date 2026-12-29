@@ -46,6 +46,7 @@ var _blink_morphs: Array = []  # [MeshInstance3D, blend_index]
 var _smile_morphs: Array = []
 var _clip_idle: String = ""
 var _clip_walk: String = ""
+var _sparkles: Array = []  # [node, phase, base_scale] — мерцающие искры феи
 var _wing_pivot_l: Node3D = null
 var _wing_pivot_r: Node3D = null
 
@@ -253,15 +254,18 @@ func _gold_material() -> StandardMaterial3D:
 
 
 func _wing_lobe(parent: Node3D, side: float, outline: Array, center: Vector3, mat: Material) -> void:
-	# Контур сглаживается одним проходом Чаикина — каплевидный силуэт без углов,
+	# Контур сглаживается тремя проходами Чаикина — круглый силуэт без углов,
 	# веер из центра доли. Раньше крылья были сплющенными сферами («пластинки»).
-	var pts: Array = []
-	var n: int = outline.size()
-	for i in range(n):
-		var p1: Vector3 = outline[i]
-		var p2: Vector3 = outline[(i + 1) % n]
-		pts.append(p1 * 0.75 + p2 * 0.25)
-		pts.append(p1 * 0.25 + p2 * 0.75)
+	var pts: Array = outline.duplicate()
+	for it in range(3):
+		var smoothed: Array = []
+		var n: int = pts.size()
+		for i in range(n):
+			var p1: Vector3 = pts[i]
+			var p2: Vector3 = pts[(i + 1) % n]
+			smoothed.append(p1 * 0.75 + p2 * 0.25)
+			smoothed.append(p1 * 0.25 + p2 * 0.75)
+		pts = smoothed
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var c := Vector3(side * center.x, center.y, center.z)
@@ -344,6 +348,11 @@ func _add_procedural_wings() -> void:
 	_make_wing(1.0, _wing_pivot_r, mat, gold)
 
 
+func _hash1(n: float) -> float:
+	var v: float = sin(n * 127.1 + 311.7) * 43758.5453
+	return v - floor(v)
+
+
 func _crystal_material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0.72, 0.90, 1.0, 0.92)
@@ -399,7 +408,21 @@ func _add_fairy_accessories() -> void:
 		if foot_idx < 0:
 			continue
 		var rest: Transform3D = _skel.get_bone_global_rest(foot_idx)
-		var desired := Transform3D(Basis(), rest.origin + Vector3(0.0, 0.02, 0.10))
+		# Стеклянная оболочка туфельки полностью накрывает стопу и пальцы.
+		var shell_desired := Transform3D(Basis(), rest.origin + Vector3(0.0, -0.03, 0.095))
+		var shell_att: BoneAttachment3D = _bone_attach_desired(foot_idx, shell_desired)
+		var shell := MeshInstance3D.new()
+		var shm := SphereMesh.new()
+		shm.radius = 0.046
+		shm.height = 0.092
+		shm.radial_segments = 14
+		shm.rings = 7
+		shell.mesh = shm
+		shell.material_override = cm
+		shell.scale = Vector3(0.62, 0.62, 2.0)
+		shell.rotation.x = 0.18
+		shell_att.add_child(shell)
+		var desired := Transform3D(Basis(), rest.origin + Vector3(0.0, 0.045, 0.15))
 		var att: BoneAttachment3D = _bone_attach_desired(foot_idx, desired)
 		var gem := MeshInstance3D.new()
 		var sm := SphereMesh.new()
@@ -472,6 +495,27 @@ func _add_fairy_accessories() -> void:
 		att2.add_child(core)
 
 
+	# Мерцающие звёздочки-искры вокруг корпуса (билборды, пульс в _process).
+	var spark_parent: Node3D = _rig if _rig != null else _skel
+	if spark_parent != null:
+		var smat := StandardMaterial3D.new()
+		smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		smat.albedo_color = Color(1.0, 0.92, 0.96, 0.9)
+		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		smat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		var star_mesh: ArrayMesh = _star_mesh()
+		for i in range(10):
+			var sp := MeshInstance3D.new()
+			sp.mesh = star_mesh
+			sp.material_override = smat
+			var ang: float = float(i) * 2.39996
+			var rad: float = 0.24 + 0.08 * _hash1(float(i) * 3.1)
+			sp.position = Vector3(cos(ang) * rad, 0.55 + 0.42 * _hash1(float(i) * 7.7), sin(ang) * 0.17)
+			sp.scale = Vector3.ONE * 0.45
+			spark_parent.add_child(sp)
+			_sparkles.append([sp, float(i) * 1.37, 0.45])
+
+
 func _pose_bone(idx: int, axis: Vector3, angle: float) -> void:
 	if _skel == null or idx < 0 or absf(angle) < 0.0001:
 		return
@@ -539,6 +583,12 @@ func _process(delta: float) -> void:
 		var flap: float = sin(t * (10.0 + 6.0 * k)) * 0.5
 		_wing_pivot_r.rotation.z = flap
 		_wing_pivot_l.rotation.z = -flap
+
+	for entry in _sparkles:
+		var sp_node: MeshInstance3D = entry[0]
+		if is_instance_valid(sp_node):
+			var tw: float = 0.35 + 0.85 * pow(0.5 + 0.5 * sin(t * 3.1 + float(entry[1]) * 2.7), 2.0)
+			sp_node.scale = Vector3.ONE * float(entry[2]) * tw
 
 	# Моргание и лёгкая улыбка морфов (если модель их поддерживает).
 	var blink_t: float = fposmod(t + 1.7, 3.7)
