@@ -165,8 +165,6 @@ func _find_parts() -> void:
 		_add_procedural_wings()
 	if species == "fairy":
 		_add_fairy_accessories()
-	if species == "elf":
-		_add_elf_accessories()
 
 
 func _face_yaw() -> float:
