@@ -167,6 +167,10 @@ func _find_parts() -> void:
 		_add_procedural_wings()
 	if species == "fairy":
 		_add_fairy_accessories()
+	if species == "elf":
+		# Лук в правой руке (геометрия плаща/
+		# волос/ремня уже в самой модели elf.glb).
+		_add_elf_accessories()
 
 
 func _face_yaw() -> float:
@@ -208,10 +212,17 @@ func _normalize() -> void:
 	if first or box.size.y <= 0.001:
 		return
 	var s: float = minf(TARGET_H / box.size.y, TARGET_W / maxf(box.size.x, 0.001))
-	_rig.scale = Vector3.ONE * s
 	var center: Vector3 = box.get_center()
-	_base_y = -box.position.y * s
-	_rig.position = Vector3(-center.x * s, _base_y, -center.z * s)
+	if species == "elf":
+		# Эльф выше и уже остальных героев: лёгкая вертикальная растяжка.
+		var hs := Vector3(s * 0.98, s * 1.05, s * 0.98)
+		_rig.scale = hs
+		_base_y = -box.position.y * hs.y
+		_rig.position = Vector3(-center.x * hs.x, _base_y, -center.z * hs.z)
+	else:
+		_rig.scale = Vector3.ONE * s
+		_base_y = -box.position.y * s
+		_rig.position = Vector3(-center.x * s, _base_y, -center.z * s)
 	_setup_clip()
 
 
@@ -610,65 +621,6 @@ func _add_elf_accessories() -> void:
 		bow_string.material_override = string_mat
 		bow_string.position = Vector3(0, 0, -0.075)
 		att.add_child(bow_string)
-	# Колчан со стрелами на спине (кость Spine2, за спиной -Z модели).
-	var spine2_idx: int = _bone_by(func(nm: String) -> bool: return nm == "spine2")
-	if spine2_idx >= 0:
-		var rest: Transform3D = _skel.get_bone_global_rest(spine2_idx)
-		var desired := Transform3D(Basis.IDENTITY, rest.origin + Vector3(-0.11, 0.03, -0.17))
-		var qatt: BoneAttachment3D = _bone_attach_desired(spine2_idx, desired)
-		var quiver := Node3D.new()
-		quiver.rotation = Vector3(-0.18, 0.0, 0.38)
-		qatt.add_child(quiver)
-		var body := MeshInstance3D.new()
-		var body_mesh := CylinderMesh.new()
-		body_mesh.top_radius = 0.047
-		body_mesh.bottom_radius = 0.040
-		body_mesh.height = 0.44
-		body_mesh.radial_segments = 10
-		body.mesh = body_mesh
-		body.material_override = leather
-		quiver.add_child(body)
-		var rim := MeshInstance3D.new()
-		var rim_mesh := TorusMesh.new()
-		rim_mesh.inner_radius = 0.038
-		rim_mesh.outer_radius = 0.052
-		rim.mesh = rim_mesh
-		rim.material_override = wood
-		rim.position = Vector3(0, 0.22, 0)
-		quiver.add_child(rim)
-		var shaft_mat := StandardMaterial3D.new()
-		shaft_mat.albedo_color = Color(0.55, 0.42, 0.25)
-		shaft_mat.roughness = 0.8
-		var fletch_mat := StandardMaterial3D.new()
-		fletch_mat.albedo_color = Color(0.05, 0.33, 0.35)
-		fletch_mat.roughness = 0.8
-		var arrow_offsets: Array = [Vector3(-0.018, 0.14, 0.010), Vector3(0.016, 0.14, -0.012), Vector3(0.0, 0.14, 0.020)]
-		var arrow_tilts: Array = [Vector3(0.10, 0, 0.14), Vector3(-0.08, 0, -0.10), Vector3(0.02, 0, 0.03)]
-		for ai in range(arrow_offsets.size()):
-			var arrow := Node3D.new()
-			arrow.position = arrow_offsets[ai]
-			arrow.rotation = arrow_tilts[ai]
-			quiver.add_child(arrow)
-			var shaft := MeshInstance3D.new()
-			var shaft_mesh := CylinderMesh.new()
-			shaft_mesh.top_radius = 0.006
-			shaft_mesh.bottom_radius = 0.006
-			shaft_mesh.height = 0.26
-			shaft_mesh.radial_segments = 6
-			shaft.mesh = shaft_mesh
-			shaft.material_override = shaft_mat
-			shaft.position = Vector3(0, 0.10, 0)
-			arrow.add_child(shaft)
-			for flip in range(2):
-				var fletch := MeshInstance3D.new()
-				var fmesh := BoxMesh.new()
-				fmesh.size = Vector3(0.055, 0.085, 0.005)
-				fletch.mesh = fmesh
-				fletch.material_override = fletch_mat
-				fletch.position = Vector3(0, 0.20, 0)
-				if flip == 1:
-					fletch.rotation.y = PI * 0.5
-				arrow.add_child(fletch)
 
 
 func _pose_bone(idx: int, axis: Vector3, angle: float) -> void:
