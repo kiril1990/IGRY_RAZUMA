@@ -44,6 +44,7 @@ var hero_wrap_y: float = 0.0
 var _prev_pos: Vector2 = Vector2.ZERO
 var _pos_init: bool = false
 var _fairy_heading_yaw: float = 0.0
+var _elf_heading_yaw: float = 0.0
 
 @onready var sprite: Sprite2D = $Sprite
 
@@ -371,12 +372,18 @@ func _process(delta: float) -> void:
 			# Знак «+»: камера SubViewport смотрит с -Z, поэтому экранное
 			# вправо — это -X мира; с минусом фея летела спиной вперёд влево/вправо.
 			_fairy_heading_yaw = atan2(pos_delta.x, pos_delta.y)
+		elif char_id == "elf" and pos_delta.length() > 0.05:
+			# Эльф, как фея, разворачивается по вектору движения: иначе
+			# боком идёт влево/вправо и спиной — вверх карты.
+			_elf_heading_yaw = atan2(pos_delta.x, pos_delta.y)
 		# Прочие герои: морда к камере с лёгким разворотом в сторону движения.
 		# Фея в движении разворачивается лицом по вектору полёта, иначе на
 		# вертикальных отрезках летит спиной вперёд; на месте — снова к камере.
 		var target_yaw: float = 0.32 if face < 0 else -0.32
 		if char_id == "fairy":
 			target_yaw = _fairy_heading_yaw if (moving_on_map or move_amt > 0.25) else (0.5 if face < 0 else -0.5)
+		elif char_id == "elf":
+			target_yaw = _elf_heading_yaw if (moving_on_map or move_amt > 0.25) else (0.32 if face < 0 else -0.32)
 		var target_wrap_x: float = 0.0
 		var target_wrap_y: float = 0.0
 		if swimming and char_id != "fairy":
