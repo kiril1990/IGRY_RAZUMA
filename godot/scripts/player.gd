@@ -372,7 +372,7 @@ func _process(delta: float) -> void:
 			# Знак «+»: камера SubViewport смотрит с -Z, поэтому экранное
 			# вправо — это -X мира; с минусом фея летела спиной вперёд влево/вправо.
 			_fairy_heading_yaw = atan2(pos_delta.x, pos_delta.y)
-		elif (char_id == "elf" or char_id == "ork") and pos_delta.length() > 0.05:
+		elif (char_id == "elf" or char_id == "ork" or char_id == "mermaid") and pos_delta.length() > 0.05:
 			# Эльф и орк, как фея, разворачиваются по вектору движения: иначе
 			# боком идут влево/вправо и спиной — вверх карты.
 			_hero_heading_yaw = atan2(pos_delta.x, pos_delta.y)
@@ -382,7 +382,7 @@ func _process(delta: float) -> void:
 		var target_yaw: float = 0.32 if face < 0 else -0.32
 		if char_id == "fairy":
 			target_yaw = _fairy_heading_yaw if (moving_on_map or move_amt > 0.25) else (0.5 if face < 0 else -0.5)
-		elif char_id == "elf" or char_id == "ork":
+		elif char_id == "elf" or char_id == "ork" or char_id == "mermaid":
 			target_yaw = _hero_heading_yaw if (moving_on_map or move_amt > 0.25) else (0.32 if face < 0 else -0.32)
 		var target_wrap_x: float = 0.0
 		var target_wrap_y: float = 0.0
