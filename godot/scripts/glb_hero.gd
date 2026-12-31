@@ -248,13 +248,13 @@ func _wing_material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	# Розовая мембрана: прозрачность 90% (alpha 0.10); розовое свечение нужно,
 	# чтобы почти невидимые крылья всё же читались на любом фоне зоны.
-	m.albedo_color = Color(1.0, 0.55, 0.78, 0.10)
+	m.albedo_color = Color(0.90, 0.60, 0.95, 0.10)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.roughness = 0.18
 	m.metallic = 0.25
 	m.emission_enabled = true
-	m.emission = Color(1.0, 0.55, 0.78)
+	m.emission = Color(0.90, 0.60, 0.98)
 	m.emission_energy_multiplier = 0.45
 	return m
 

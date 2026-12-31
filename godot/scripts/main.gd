@@ -46,7 +46,7 @@ func _ready() -> void:
 	font = ThemeDB.fallback_font
 	_build_stones()
 	camp = _camp_point()
-	pyr = Vector2(clampf(stones[0].x - 36.0, 110.0, WORLD_W - 110.0), clampf(stones[0].y - 128.0, 120.0, WORLD_H - 120.0))
+	pyr = Vector2(clampf(stones[0].x - 108.0, 110.0, WORLD_W - 110.0), clampf(stones[0].y - 72.0, 120.0, WORLD_H - 120.0))
 	for b in range(0, 150, 20):
 		traps[b + rng.randi_range(1, 20)] = true
 	_build_scenery()
@@ -84,7 +84,9 @@ func _build_stones() -> void:
 			var xs: Array = []
 			for f in col_frac:
 				xs.append(f * WORLD_W)
-			if r % 2 == 1:
+			# Верхняя зона: змейка продолжается от камня 120 справа —
+			# 121 стоит над ним, счёт дальше идёт влево.
+			if (r % 2 == 1) != (zi == 4):
 				xs.reverse()
 			for x in xs:
 				var idx: int = stones.size()
